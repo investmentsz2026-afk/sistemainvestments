@@ -36,7 +36,9 @@ import {
     DollarSign,
     Landmark,
     Scissors,
-    Package
+    Package,
+    Banknote,
+    Sprout
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 
@@ -48,7 +50,7 @@ export default function AccountingPage() {
 
     // Sub-modules navigation
     const [activeSection, setActiveSection] = useState<
-        'BALANCE_RESULTADOS' | 'LIBRO_INGRESOS' | 'COMPRAS_SERVICIOS' | 'COSTOS_UNITARIOS' | 'OBLIGACIONES_TRIBUTARIAS'
+        'BALANCE_RESULTADOS' | 'LIBRO_INGRESOS' | 'COMPRAS_SERVICIOS' | 'COSTOS_UNITARIOS' | 'OBLIGACIONES_TRIBUTARIAS' | 'PRESTAMOS_FINANCIAMIENTO'
     >('BALANCE_RESULTADOS');
 
     // Period filter for Balance, Taxes & Executive Summary
@@ -63,6 +65,8 @@ export default function AccountingPage() {
     const [purchases, setPurchases] = useState<any[]>([]);
     const [suppliers, setSuppliers] = useState<any[]>([]);
     const [costSummary, setCostSummary] = useState<any[]>([]);
+    const [loans, setLoans] = useState<any[]>([]);
+    const [loanStats, setLoanStats] = useState<any>(null);
     const [isLoading, setIsLoading] = useState(true);
 
     // Libro de Ingresos filters
@@ -138,17 +142,21 @@ export default function AccountingPage() {
     const fetchAllAccountingData = async () => {
         setIsLoading(true);
         try {
-            const [letrasRes, salesRes, purchasesRes, costRes, suppliersRes] = await Promise.all([
+            const [letrasRes, salesRes, purchasesRes, costRes, suppliersRes, loansRes, loanStatsRes] = await Promise.all([
                 api.get('/sales/letras').catch(() => ({ data: [] })),
                 api.get('/sales').catch(() => ({ data: [] })),
                 api.get('/purchases').catch(() => ({ data: { data: [] } })),
                 api.get('/purchases/cost-summary').catch(() => ({ data: { data: [] } })),
                 api.get('/suppliers').catch(() => ({ data: { data: [] } })),
+                api.get('/loans').catch(() => ({ data: [] })),
+                api.get('/loans/stats').catch(() => ({ data: null })),
             ]);
 
             const paidLetrasOnly = (letrasRes.data || []).filter((l: any) => l.status === 'PAGADO');
             setPaidLetras(paidLetrasOnly);
             setSales(salesRes.data || []);
+            setLoans(loansRes.data || []);
+            setLoanStats(loanStatsRes.data || null);
 
             const purList = Array.isArray(purchasesRes.data?.data)
                 ? purchasesRes.data.data
@@ -446,9 +454,39 @@ export default function AccountingPage() {
                 }, 0) * 100
         ) / 100;
 
+        // Loans & Investments in period
+        const periodLoans = loans.filter(l => isDateInPeriod(l.disbursementDate));
+        const loansNetInPeriod = Math.round(
+            periodLoans.reduce((acc, l) => acc + (Number(l.totalAmount) || 0), 0) * 100
+        ) / 100;
+
+        const paidLoanInstallmentsInPeriod: any[] = [];
+        loans.forEach(l => {
+            (l.installments || []).forEach((inst: any) => {
+                if (inst.status === 'PAGADO' && inst.paymentDate && isDateInPeriod(inst.paymentDate)) {
+                    paidLoanInstallmentsInPeriod.push({
+                        ...inst,
+                        loanCode: l.code,
+                        entityName: l.entityName,
+                        destination: l.destination
+                    });
+                }
+            });
+        });
+
+        const totalPaidLoanLetrasInPeriod = Math.round(
+            paidLoanInstallmentsInPeriod.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0) * 100
+        ) / 100;
+
+        const globalLoansPendingDebt = Math.round(
+            loans.reduce((acc, l) => acc + (Number(l.remainingAmount) || 0), 0) * 100
+        ) / 100;
+
         // Net Profit calculations:
-        // 1. Real Cash Net Profit (Flujo de Caja Neto Real = Dinero Cobrado - Dinero Pagado)
-        const realCashNetProfit = Math.round((netCollectedInPeriod - totalPaidExpenses) * 100) / 100;
+        // 1. Real Cash Net Profit (Flujo de Caja Neto Real = Dinero Cobrado + Préstamos - Gastos Pagados - Letras Préstamo)
+        const totalCashInflows = Math.round((netCollectedInPeriod + loansNetInPeriod) * 100) / 100;
+        const totalCashOutflows = Math.round((totalPaidExpenses + totalPaidLoanLetrasInPeriod) * 100) / 100;
+        const realCashNetProfit = Math.round((totalCashInflows - totalCashOutflows) * 100) / 100;
         // 2. Operating Accounting Net Profit (Utilidad Neta Contable = Ingresos Netos Cobrados - Total Compras/Costos del período)
         const operatingNetProfit = Math.round((netCollectedInPeriod - totalCommittedExpenses) * 100) / 100;
         const profitMarginPercent = netCollectedInPeriod > 0
@@ -524,8 +562,15 @@ export default function AccountingPage() {
             monthlyBreakdown,
             periodPurchases,
             periodIncomes,
+            periodLoans,
+            loansNetInPeriod,
+            paidLoanInstallmentsInPeriod,
+            totalPaidLoanLetrasInPeriod,
+            globalLoansPendingDebt,
+            totalCashInflows,
+            totalCashOutflows,
         };
-    }, [unifiedIncomes, sales, purchases, periodMode, selectedYear, selectedMonth, selectedSemester]);
+    }, [unifiedIncomes, sales, purchases, loans, periodMode, selectedYear, selectedMonth, selectedSemester]);
 
     // 3. Filtered Purchases & Services for the Compras y Servicios tab
     const filteredPurchasesList = useMemo(() => {
@@ -807,6 +852,17 @@ export default function AccountingPage() {
                         <Landmark className="w-4 h-4 text-violet-600" />
                         5. Obligaciones Tributarias (SUNAT)
                     </button>
+                    <button
+                        onClick={() => setActiveSection('PRESTAMOS_FINANCIAMIENTO')}
+                        className={`pb-4 px-2 text-xs sm:text-sm font-black uppercase tracking-wider border-b-2 transition flex items-center gap-2 ${
+                            activeSection === 'PRESTAMOS_FINANCIAMIENTO'
+                                ? 'border-emerald-600 text-slate-900'
+                                : 'border-transparent text-slate-400 hover:text-slate-700'
+                        }`}
+                    >
+                        <Banknote className="w-4 h-4 text-emerald-600" />
+                        6. Préstamos e Inversiones ({loans.length})
+                    </button>
                 </div>
 
                 {/* =========================================================================================
@@ -948,6 +1004,13 @@ export default function AccountingPage() {
                                         <span className="text-slate-700 uppercase">Cobros de Letras de Clientes Conciliadas</span>
                                         <span className="font-black text-indigo-700 text-sm">S/. {periodBalance.letrasCollectedInPeriod.toFixed(2)}</span>
                                     </div>
+                                    <div className="flex justify-between items-center p-3.5 bg-teal-50/60 rounded-2xl border border-teal-100">
+                                        <div>
+                                            <span className="text-slate-700 uppercase block">Préstamos / Financiamiento Recibido (Capital Neto)</span>
+                                            <span className="text-[10px] text-teal-600 font-medium">Entrada de capital a tesorería / cuentas bancarias</span>
+                                        </div>
+                                        <span className="font-black text-teal-700 text-sm">S/. {periodBalance.loansNetInPeriod.toFixed(2)}</span>
+                                    </div>
                                     <div className="flex justify-between items-center p-3.5 bg-violet-50/60 rounded-2xl border border-violet-100">
                                         <span className="text-violet-700 uppercase">Descuentos / Devoluciones con Nota de Crédito (No suma a caja)</span>
                                         <span className="font-black text-violet-700 text-sm">S/. {periodBalance.creditNotesInPeriod.toFixed(2)}</span>
@@ -981,6 +1044,13 @@ export default function AccountingPage() {
                                     <div className="flex justify-between items-center p-3.5 bg-amber-50/60 rounded-2xl border border-amber-100">
                                         <span className="text-slate-700 uppercase">Servicios Textiles (Confección, Corte, Lavandería, Bordado)</span>
                                         <span className="font-black text-amber-700 text-sm">S/. {periodBalance.servicesTotal.toFixed(2)}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center p-3.5 bg-emerald-50/60 rounded-2xl border border-emerald-100">
+                                        <div>
+                                            <span className="text-slate-700 uppercase block">Pagos en Letras Préstamo (Amortización Deuda)</span>
+                                            <span className="text-[10px] text-emerald-600 font-medium">{periodBalance.paidLoanInstallmentsInPeriod.length} cuotas/letras pagadas del período</span>
+                                        </div>
+                                        <span className="font-black text-emerald-700 text-sm">S/. {periodBalance.totalPaidLoanLetrasInPeriod.toFixed(2)}</span>
                                     </div>
                                     <div className="flex justify-between items-center p-3.5 bg-rose-50/60 rounded-2xl border border-rose-100">
                                         <span className="text-rose-700 uppercase">
@@ -1701,6 +1771,281 @@ export default function AccountingPage() {
                                 <Plus className="w-4 h-4" />
                                 Registrar Pago de Tributo SUNAT
                             </button>
+                        </div>
+                    </div>
+                )}
+
+                {/* =========================================================================================
+                    SUB-MÓDULO 6: PRÉSTAMOS, ENTRADAS DE CAPITAL Y PAGOS EN LETRAS PRÉSTAMO
+                ========================================================================================= */}
+                {activeSection === 'PRESTAMOS_FINANCIAMIENTO' && (
+                    <div className="space-y-8">
+                        {/* Header and Quick Link to /admin/loans */}
+                        <div className="bg-white rounded-[2.2rem] border border-slate-100 p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="flex items-center gap-3">
+                                <div className="p-3 bg-emerald-50 text-emerald-600 rounded-2xl">
+                                    <Banknote className="w-6 h-6" />
+                                </div>
+                                <div>
+                                    <h3 className="text-base font-black text-slate-900 uppercase">
+                                        Préstamos y Financiamiento Empresarial
+                                    </h3>
+                                    <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                                        Entradas netas de capital a contabilidad, amortización de letras e inversiones de fondos para ver frutos.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <Link
+                                href="/admin/loans"
+                                className="inline-flex items-center gap-2 px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider rounded-2xl shadow-md shadow-emerald-600/20 transition active:scale-95 shrink-0"
+                            >
+                                <Plus className="w-4 h-4" />
+                                Administrar Préstamos y Letras
+                            </Link>
+                        </div>
+
+                        {/* Financial KPIs for Loans */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
+                            <div className="bg-emerald-950 text-white rounded-[2.2rem] p-6 shadow-xl">
+                                <div className="text-[10px] text-emerald-300 font-black uppercase tracking-wider">Entrada Neta (Período)</div>
+                                <div className="text-2xl font-black mt-2">S/. {periodBalance.loansNetInPeriod.toFixed(2)}</div>
+                                <div className="text-[9px] text-emerald-400 font-bold uppercase mt-1">
+                                    Capital ingresado a caja
+                                </div>
+                            </div>
+
+                            <div className="bg-white border border-slate-200 rounded-[2.2rem] p-6 shadow-md">
+                                <div className="text-[10px] text-slate-400 font-black uppercase tracking-wider">Total Letras Pagadas (Período)</div>
+                                <div className="text-2xl font-black text-slate-900 mt-2">S/. {periodBalance.totalPaidLoanLetrasInPeriod.toFixed(2)}</div>
+                                <div className="text-[9px] text-slate-400 font-bold uppercase mt-1">
+                                    {periodBalance.paidLoanInstallmentsInPeriod.length} cuotas/letras amortizadas
+                                </div>
+                            </div>
+
+                            <div className="bg-white border border-rose-200 rounded-[2.2rem] p-6 shadow-md">
+                                <div className="text-[10px] text-rose-500 font-black uppercase tracking-wider">Deuda Pendiente Préstamos</div>
+                                <div className="text-2xl font-black text-rose-600 mt-2">S/. {periodBalance.globalLoansPendingDebt.toFixed(2)}</div>
+                                <div className="text-[9px] text-rose-400 font-bold uppercase mt-1">
+                                    Saldo pendiente de amortizar
+                                </div>
+                            </div>
+
+                            <div className="bg-white border border-amber-200 rounded-[2.2rem] p-6 shadow-md">
+                                <div className="text-[10px] text-amber-600 font-black uppercase tracking-wider">Capital Invertido</div>
+                                <div className="text-2xl font-black text-amber-700 mt-2">S/. {(loanStats?.totalInvertido || 0).toFixed(2)}</div>
+                                <div className="text-[9px] text-amber-600 font-bold uppercase mt-1">
+                                    Destinado a telas, máquinas y OP
+                                </div>
+                            </div>
+
+                            <div className="bg-slate-950 text-white rounded-[2.2rem] p-6 shadow-xl">
+                                <div className="text-[10px] text-emerald-300 font-black uppercase tracking-wider">Frutos / Retornos Obtenidos</div>
+                                <div className="text-2xl font-black text-emerald-400 mt-2">S/. {(loanStats?.totalRetornoReal || 0).toFixed(2)}</div>
+                                <div className="text-[9px] text-slate-300 font-bold uppercase mt-1">
+                                    Ganancia neta: +S/. {(loanStats?.gananciaNetaInversiones || 0).toFixed(2)}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Listado 1: Entradas Contables por Préstamos */}
+                        <div className={cardClass}>
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4 mb-6">
+                                <div>
+                                    <h3 className="text-base font-black text-slate-900 uppercase">1. Entradas de Dinero por Préstamos (Capital Neto)</h3>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Registro contable del dinero neto ingresado a tesorería</p>
+                                </div>
+                            </div>
+
+                            {loans.length === 0 ? (
+                                <div className="text-center py-8 text-xs text-slate-400">
+                                    No hay préstamos registrados aún.
+                                </div>
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse text-xs">
+                                        <thead>
+                                            <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                                                <th className="pb-3">Código</th>
+                                                <th className="pb-3">Entidad / Banco</th>
+                                                <th className="pb-3">Fecha Desembolso</th>
+                                                <th className="pb-3 text-right">Capital Neto (Entrada)</th>
+                                                <th className="pb-3 text-right">Total a Devolver</th>
+                                                <th className="pb-3 text-right">Saldo Deudor</th>
+                                                <th className="pb-3">Destino Inversión</th>
+                                                <th className="pb-3 text-center">Estado</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-50 font-bold text-slate-700">
+                                            {loans.map(loan => (
+                                                <tr key={loan.id} className="hover:bg-slate-50/50 transition">
+                                                    <td className="py-3 font-mono font-black text-slate-900">{loan.code}</td>
+                                                    <td className="py-3 text-slate-900">{loan.entityName}</td>
+                                                    <td className="py-3 text-slate-500">{new Date(loan.disbursementDate).toLocaleDateString('es-PE')}</td>
+                                                    <td className="py-3 text-right font-black text-emerald-600 text-sm">
+                                                        S/. {Number(loan.totalAmount).toFixed(2)}
+                                                    </td>
+                                                    <td className="py-3 text-right text-slate-900">
+                                                        S/. {Number(loan.totalToPay).toFixed(2)}
+                                                    </td>
+                                                    <td className="py-3 text-right text-rose-600 font-black">
+                                                        S/. {Number(loan.remainingAmount).toFixed(2)}
+                                                    </td>
+                                                    <td className="py-3 text-slate-500 text-[11px] max-w-xs truncate">{loan.destination || '-'}</td>
+                                                    <td className="py-3 text-center">
+                                                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                                            loan.status === 'ACTIVO' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                                                        }`}>
+                                                            {loan.status}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Listado 2: Pagos en Letras Préstamo */}
+                        <div className={cardClass}>
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4 mb-6">
+                                <div>
+                                    <h3 className="text-base font-black text-slate-900 uppercase">2. Libro de Pagos en Letras Préstamo (Amortizaciones)</h3>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Detalle de cada cuota/letra pagada con su N° de operación y comprobante</p>
+                                </div>
+                            </div>
+
+                            {periodBalance.paidLoanInstallmentsInPeriod.length === 0 ? (
+                                <div className="text-center py-8 text-xs text-slate-400">
+                                    No hay pagos de letras de préstamo registrados en el período seleccionado.
+                                </div>
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse text-xs">
+                                        <thead>
+                                            <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                                                <th className="pb-3">Fecha Pago</th>
+                                                <th className="pb-3">Préstamo / Entidad</th>
+                                                <th className="pb-3">Cuota / Letra</th>
+                                                <th className="pb-3 text-right">Monto Pagado</th>
+                                                <th className="pb-3">Método</th>
+                                                <th className="pb-3">N° Operación</th>
+                                                <th className="pb-3 text-center">Comprobante</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-50 font-bold text-slate-700">
+                                            {periodBalance.paidLoanInstallmentsInPeriod.map((item: any) => (
+                                                <tr key={item.id} className="hover:bg-slate-50/50 transition">
+                                                    <td className="py-3 text-slate-900">{new Date(item.paymentDate).toLocaleDateString('es-PE')}</td>
+                                                    <td className="py-3">
+                                                        <span className="font-mono text-[10px] text-slate-400 block">{item.loanCode}</span>
+                                                        <span className="text-slate-900">{item.entityName}</span>
+                                                    </td>
+                                                    <td className="py-3 text-slate-700">Cuota #{item.installmentNumber}</td>
+                                                    <td className="py-3 text-right font-black text-slate-900 text-sm">
+                                                        S/. {Number(item.amount).toFixed(2)}
+                                                    </td>
+                                                    <td className="py-3 text-slate-600 text-[11px]">{item.paymentMethod || 'TRANSFERENCIA'}</td>
+                                                    <td className="py-3 text-slate-500 font-mono text-[11px]">{item.operationNumber || '-'}</td>
+                                                    <td className="py-3 text-center">
+                                                        {item.voucherUrl ? (
+                                                            <button
+                                                                onClick={() => setPreviewImageUrl(item.voucherUrl)}
+                                                                className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs"
+                                                                title="Ver Voucher"
+                                                            >
+                                                                <Eye className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        ) : (
+                                                            <span className="text-slate-300 text-[10px]">Sin voucher</span>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Listado 3: Inversiones y Frutos */}
+                        <div className={cardClass}>
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4 mb-6">
+                                <div>
+                                    <h3 className="text-base font-black text-slate-900 uppercase">3. Inversiones y Rendimientos ("Ver si da Frutos")</h3>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Destino del capital prestado y retornos reales generados</p>
+                                </div>
+                            </div>
+
+                            {(() => {
+                                const allInvestments: any[] = [];
+                                loans.forEach(l => {
+                                    (l.investments || []).forEach((inv: any) => {
+                                        allInvestments.push({ ...inv, loanCode: l.code, entityName: l.entityName });
+                                    });
+                                });
+
+                                if (allInvestments.length === 0) {
+                                    return (
+                                        <div className="text-center py-8 text-xs text-slate-400">
+                                            No hay inversiones registradas aún en los préstamos. En el módulo de préstamos puedes registrar en qué se invirtió y qué frutos produjo.
+                                        </div>
+                                    );
+                                }
+
+                                return (
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse text-xs">
+                                            <thead>
+                                                <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                                                    <th className="pb-3">Fecha</th>
+                                                    <th className="pb-3">Préstamo</th>
+                                                    <th className="pb-3">Inversión / Concepto</th>
+                                                    <th className="pb-3">Categoría</th>
+                                                    <th className="pb-3 text-right">Monto Invertido</th>
+                                                    <th className="pb-3 text-right">Frutos / Retorno Real</th>
+                                                    <th className="pb-3 text-right">Ganancia Neta</th>
+                                                    <th className="pb-3 text-center">Estado</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-50 font-bold text-slate-700">
+                                                {allInvestments.map(inv => {
+                                                    const profit = (Number(inv.actualReturn) || 0) - Number(inv.investedAmount);
+                                                    return (
+                                                        <tr key={inv.id} className="hover:bg-slate-50/50 transition">
+                                                            <td className="py-3 text-slate-500">{new Date(inv.investmentDate).toLocaleDateString('es-PE')}</td>
+                                                            <td className="py-3 font-mono text-[10px] text-slate-500">{inv.loanCode}</td>
+                                                            <td className="py-3 text-slate-900">{inv.title}</td>
+                                                            <td className="py-3">
+                                                                <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[9px] font-black uppercase">
+                                                                    {inv.category}
+                                                                </span>
+                                                            </td>
+                                                            <td className="py-3 text-right font-black text-amber-700 text-sm">
+                                                                S/. {Number(inv.investedAmount).toFixed(2)}
+                                                            </td>
+                                                            <td className="py-3 text-right font-black text-emerald-600 text-sm">
+                                                                S/. {Number(inv.actualReturn || 0).toFixed(2)}
+                                                            </td>
+                                                            <td className={`py-3 text-right font-black text-sm ${profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                                                {profit >= 0 ? `+S/. ${profit.toFixed(2)}` : `-S/. ${Math.abs(profit).toFixed(2)}`}
+                                                            </td>
+                                                            <td className="py-3 text-center">
+                                                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                                                    inv.status === 'RENTABLE' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                                                                }`}>
+                                                                    {inv.status}
+                                                                </span>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                );
+                            })()}
                         </div>
                     </div>
                 )}

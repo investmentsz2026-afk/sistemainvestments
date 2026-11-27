@@ -39,7 +39,8 @@ import {
   Ruler,
   Boxes,
   Wallet,
-  PackageCheck
+  PackageCheck,
+  Banknote
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -161,6 +162,7 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
     ] : []),
     ...(user?.role === 'ADMIN' || user?.role === 'CONTABILIDAD' ? [
       { name: 'Cobro de Letras', href: '/admin/letras-collection', icon: Landmark },
+      { name: 'Préstamos Empresa', href: '/admin/loans', icon: Banknote },
       { name: 'Contabilidad y Costos', href: '/admin/accounting', icon: Scale },
       { name: 'Finanzas y Tesorería', href: '/admin/finance', icon: Wallet }
     ] : []),

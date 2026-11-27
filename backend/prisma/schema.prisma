@@ -29,6 +29,7 @@ model User {
   sales           Sale[]           @relation("UserSales")
   roles           Role[]           @relation("UserRoles")
   advancesCreated ClientAdvance[]  @relation("AdvanceCreator")
+  loansCreated    CompanyLoan[]    @relation("LoanCreator")
 
   @@map("users")
 }
@@ -718,4 +719,71 @@ model ClientAdvanceUsage {
   sale        Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
   @@map("client_advance_usages")
+}
+
+model CompanyLoan {
+  id                 String                    @id @default(cuid())
+  code               String                    @unique
+  entityName         String                    @map("entity_name")
+  totalAmount        Float                     @map("total_amount")
+  interestRate       Float?                    @default(0) @map("interest_rate")
+  totalToPay         Float                     @map("total_to_pay")
+  paidAmount         Float                     @default(0) @map("paid_amount")
+  remainingAmount    Float                     @map("remaining_amount")
+  installmentsCount  Int                       @default(1) @map("installments_count")
+  disbursementDate   DateTime                  @map("disbursement_date")
+  firstDueDate       DateTime?                 @map("first_due_date")
+  status             String                    @default("ACTIVO")
+  destination        String?
+  documentUrl        String?                   @map("document_url")
+  notes              String?
+  createdById        String?                   @map("created_by_id")
+  createdAt          DateTime                  @default(now()) @map("created_at")
+  updatedAt          DateTime                  @updatedAt @map("updated_at")
+
+  createdBy          User?                     @relation("LoanCreator", fields: [createdById], references: [id])
+  installments       CompanyLoanInstallment[]
+  investments        CompanyLoanInvestment[]
+
+  @@map("company_loans")
+}
+
+model CompanyLoanInstallment {
+  id                 String      @id @default(cuid())
+  loanId             String      @map("loan_id")
+  installmentNumber  Int         @map("installment_number")
+  amount             Float
+  dueDate            DateTime    @map("due_date")
+  status             String      @default("PENDIENTE")
+  paymentDate        DateTime?   @map("payment_date")
+  paymentMethod      String?     @map("payment_method")
+  operationNumber    String?     @map("operation_number")
+  voucherUrl         String?     @map("voucher_url")
+  notes              String?
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+
+  loan               CompanyLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@map("company_loan_installments")
+}
+
+model CompanyLoanInvestment {
+  id                 String      @id @default(cuid())
+  loanId             String      @map("loan_id")
+  title              String
+  category           String      @default("MATERIA_PRIMA")
+  investedAmount     Float       @map("invested_amount")
+  expectedReturn     Float?      @default(0) @map("expected_return")
+  actualReturn       Float?      @default(0) @map("actual_return")
+  investmentDate     DateTime    @map("investment_date")
+  status             String      @default("EN_CURSO")
+  notes              String?
+  evidenceUrl        String?     @map("evidence_url")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+
+  loan               CompanyLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@map("company_loan_investments")
 }

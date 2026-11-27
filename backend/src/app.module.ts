@@ -19,6 +19,7 @@ import { UploadsModule } from './modules/uploads/uploads.module';
 import { ProductionOrdersModule } from './modules/production-orders/production-orders.module';
 import { ReturnsModule } from './modules/returns/returns.module';
 import { HrModule } from './modules/hr/hr.module';
+import { LoansModule } from './modules/loans/loans.module';
 import { AppController } from './app.controller';
 import { PrismaService } from './database/prisma.service';
 
@@ -46,6 +47,7 @@ import { PrismaService } from './database/prisma.service';
     ProductionOrdersModule,
     ReturnsModule,
     HrModule,
+    LoansModule,
   ],
   controllers: [AppController],
   providers: [],
