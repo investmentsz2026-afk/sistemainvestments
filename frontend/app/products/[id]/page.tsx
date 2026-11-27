@@ -235,7 +235,14 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
           <p className="text-2xl font-bold text-gray-900">
             {totalStock} <span className="text-sm font-normal text-gray-500">{getUnitSymbol(product.unit)}</span>
           </p>
-          <p className="text-xs text-gray-400 mt-1">{product.variants.length} variantes</p>
+          <div className="flex items-center justify-between text-xs mt-1">
+            <span className="text-gray-400">{product.variants.length} variantes</span>
+            {product.weight !== null && product.weight !== undefined && Number(product.weight) > 0 && (
+              <span className="font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200" title="Peso total del stock actual">
+                {parseFloat((Number(product.weight) * Number(totalStock)).toFixed(5))} kg
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
@@ -362,13 +369,20 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
                       </h3>
                       <p className="text-sm text-gray-500">SKU: {variant.variantSku}</p>
                     </div>
-                    <span className={`text-lg font-bold ${
-                      variant.stock <= product.minStock
-                        ? 'text-yellow-600'
-                        : 'text-green-600'
-                    }`}>
-                      {variant.stock} {getUnitSymbol(product.unit)}
-                    </span>
+                    <div className="text-right">
+                      <span className={`text-lg font-bold block ${
+                        variant.stock <= product.minStock
+                          ? 'text-yellow-600'
+                          : 'text-green-600'
+                      }`}>
+                        {variant.stock} {getUnitSymbol(product.unit)}
+                      </span>
+                      {product.weight !== null && product.weight !== undefined && Number(product.weight) > 0 && (
+                        <span className="text-xs font-semibold text-gray-500 block" title="Peso de esta variante">
+                          {parseFloat((Number(product.weight) * Number(variant.stock)).toFixed(5))} kg
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between">
@@ -453,9 +467,21 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
               </div>
             )}
             {product.weight !== null && product.weight !== undefined && (
-              <div className="flex justify-between">
-                <dt className="text-gray-600">Peso referencial</dt>
-                <dd className="font-medium text-gray-900">{product.weight} kg</dd>
+              <div className="flex justify-between items-center py-1">
+                <dt className="text-gray-600">
+                  <span className="block font-medium">Peso referencial</span>
+                  <span className="block text-[11px] text-gray-400 font-normal">
+                    Unitario: {product.weight} kg/und
+                  </span>
+                </dt>
+                <dd className="text-right">
+                  <span className="font-bold text-gray-900 block text-base">
+                    {parseFloat((Number(product.weight) * Number(totalStock)).toFixed(5))} kg
+                  </span>
+                  <span className="block text-[11px] text-gray-500 font-normal">
+                    {totalStock > 0 ? `Total en stock (${totalStock} ${getUnitSymbol(product.unit)})` : 'Sin stock'}
+                  </span>
+                </dd>
               </div>
             )}
             <div className="flex justify-between">
@@ -639,9 +665,14 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
               <p className="text-sm text-gray-600">
                 {selectedVariant.size} / {selectedVariant.color}
               </p>
-              <p className="text-sm text-gray-600 mt-1">
-                Stock actual: <span className="font-bold text-gray-900">{selectedVariant.stock} {product.unit || 'uds'}</span>
-              </p>
+              <div className="flex items-center justify-between text-sm text-gray-600 mt-1">
+                <span>Stock actual: <strong className="text-gray-900">{selectedVariant.stock} {product.unit || 'uds'}</strong></span>
+                {product.weight !== null && product.weight !== undefined && Number(product.weight) > 0 && (
+                  <span className="text-xs text-gray-500 font-medium">
+                    Peso actual: <strong className="text-gray-700">{parseFloat((Number(product.weight) * Number(selectedVariant.stock)).toFixed(5))} kg</strong>
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="space-y-4">
@@ -658,6 +689,12 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
                   onChange={(e) => setQuantity(parseFloat(e.target.value) || 0)}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
+                {product.weight !== null && product.weight !== undefined && Number(product.weight) > 0 && quantity > 0 && (
+                  <p className="mt-1.5 text-xs font-semibold text-indigo-600 flex items-center justify-between bg-indigo-50/60 px-2 py-1 rounded border border-indigo-100">
+                    <span>Peso del movimiento ({movementType === 'ENTRY' ? '+Entrada' : '-Salida'}):</span>
+                    <span className="font-bold underline">{parseFloat((Number(product.weight) * Number(quantity)).toFixed(5))} kg</span>
+                  </p>
+                )}
               </div>
 
               <div>

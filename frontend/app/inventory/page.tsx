@@ -509,6 +509,7 @@ export default function InventoryPage() {
       });
 
       row['Stock Total'] = Number(rowStockTotal);
+      row['PESO TOTAL KG'] = g.product.weight ? Number((Number(g.product.weight) * rowStockTotal).toFixed(4)) : '';
       row['Stock Mínimo'] = Number(g.product.minStock || 0);
       row['Costo / P. Compra'] = Number(g.product.purchasePrice || 0);
       row['Precio de Venta'] = Number(g.product.sellingPrice || 0);
@@ -529,6 +530,7 @@ export default function InventoryPage() {
       'PESO KG',
       ...sortedAvioSizes,
       'Stock Total',
+      'PESO TOTAL KG',
       'Stock Mínimo',
       'Costo / P. Compra',
       'Precio de Venta',

@@ -164,6 +164,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             >
               {totalStock} <span className="text-xs font-normal text-gray-500">{getUnitSymbol(product.unit)}</span>
             </p>
+            {product.weight !== null && product.weight !== undefined && Number(product.weight) > 0 && totalStock > 0 && (
+              <p className="text-[11px] font-semibold text-emerald-600 mt-0.5" title="Peso total del stock">
+                {parseFloat((Number(product.weight) * Number(totalStock)).toFixed(5))} kg
+              </p>
+            )}
           </div>
           <div className="bg-gray-50 rounded-lg p-2">
             <p className="text-xs text-gray-500">{isMaterialOrMachinery ? 'Costo Unit.' : 'Precio Venta'}</p>
