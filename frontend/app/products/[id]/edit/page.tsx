@@ -72,6 +72,16 @@ export default function EditProductPage({ params }: { params: { id: string } }) 
     .filter((c: string) => c && c.trim() && c.trim() !== 'ÚNICO');
   const allProductColors = Array.from(new Set([...existingColors, ...variantColors]));
 
+  const isAvioOrMat = ['AVIOS', 'MERCHAN_DESIGN', 'MATERIALES', 'OTROS'].includes(product.inventoryType);
+
+  // Si tiene colores definidos en avíos/materiales, descartar la variante sobrante 'ÚNICO'
+  const filteredVariants = (product.variants || []).filter((v: any) => {
+    if (isAvioOrMat && allProductColors.length > 0 && v.color === 'ÚNICO') {
+      return false;
+    }
+    return true;
+  });
+
   return (
     <Layout>
       <div className="mb-6 flex items-center gap-4">
@@ -116,15 +126,18 @@ export default function EditProductPage({ params }: { params: { id: string } }) 
           imageUrl: product.imageUrl || '',
           sizes: product.sizes || [],
           colors: allProductColors,
-          variants: (product.variants || []).map((v: any) => ({
-            id: v.id,
-            size: v.size,
-            color: v.color,
-            initialStock: v.stock !== undefined ? v.stock : 0,
-            stock: v.stock !== undefined ? v.stock : 0,
-            variantSku: v.variantSku,
-            location: v.location || product.location || ''
-          }))
+          variants: filteredVariants.map((v: any) => {
+            const isSingleAvioVariant = isAvioOrMat && filteredVariants.length === 1;
+            return {
+              id: v.id,
+              size: v.size,
+              color: v.color,
+              initialStock: v.stock !== undefined ? v.stock : 0,
+              stock: v.stock !== undefined ? v.stock : 0,
+              variantSku: isSingleAvioVariant ? product.sku : v.variantSku,
+              location: v.location || product.location || ''
+            };
+          })
         }}
         isLoading={isUpdating}
         isEditing={true}

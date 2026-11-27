@@ -303,6 +303,17 @@ export const ProductForm: React.FC<ProductFormProps> = ({
           .map((v: any) => v.color)
           .filter((c: string) => c && c.trim() && c.trim() !== 'ÚNICO');
         dataToReset.colors = Array.from(new Set([...(dataToReset.colors || []), ...variantColors]));
+
+        // Si hay colores especificados, no debe haber variante 'ÚNICO'
+        if (dataToReset.colors.length > 0) {
+          dataToReset.variants = (dataToReset.variants || []).filter((v: any) => v.color !== 'ÚNICO');
+        }
+
+        // Si solo queda 1 variante en un avío/material, su SKU debe ser igual al SKU del producto
+        const isSingleAvio = ['AVIOS', 'MERCHAN_DESIGN', 'MATERIALES'].includes(dataToReset.inventoryType);
+        if (isSingleAvio && dataToReset.variants && dataToReset.variants.length === 1 && dataToReset.sku) {
+          dataToReset.variants[0].variantSku = dataToReset.sku;
+        }
       }
       reset(dataToReset);
     }
@@ -581,8 +592,25 @@ export const ProductForm: React.FC<ProductFormProps> = ({
         ? watchCorrelative.replace(/\D/g, '').padStart(4, '0').slice(-4)
         : undefined;
 
-      const newVariantSku = isSpecialSku
-        ? generateAvioSKU({
+      // Si se agrega un color real, el color 'ÚNICO' jamás debe coexistir
+      const currentVariants = (watch('variants') || []).filter((v: any) => v.color !== 'ÚNICO');
+      const exists = currentVariants.some((v: any) => v.color.toUpperCase() === trimmed.toUpperCase());
+      if (!exists) {
+        const nextVariants = [
+          ...currentVariants,
+          {
+            size: userSize,
+            color: trimmed,
+            stock: 0,
+            initialStock: 0,
+            variantSku: undefined,
+            location: watchLocation || 'A1'
+          }
+        ];
+
+        // Regla: si solo hay 1 variante en avíos, su SKU es idéntico al SKU del producto
+        if (nextVariants.length === 1 && isSpecialSku) {
+          const baseSku = generateAvioSKU({
             name: watchName,
             category: watchCategory,
             size: userSize,
@@ -590,23 +618,27 @@ export const ProductForm: React.FC<ProductFormProps> = ({
             location: watchLocation || 'A1',
             correlative: userCorrelative,
             existingSku: initialData?.sku
-          })
-        : undefined;
+          });
+          nextVariants[0].variantSku = baseSku;
+        } else {
+          nextVariants.forEach((v: any) => {
+            if (!v.variantSku || nextVariants.length > 1) {
+              v.variantSku = isSpecialSku
+                ? generateAvioSKU({
+                    name: watchName,
+                    category: watchCategory,
+                    size: userSize,
+                    color: v.color,
+                    location: watchLocation || 'A1',
+                    correlative: userCorrelative,
+                    existingSku: initialData?.sku
+                  })
+                : v.variantSku;
+            }
+          });
+        }
 
-      const currentVariants = (watch('variants') || []).filter((v: any) => v.color !== 'ÚNICO');
-      const exists = currentVariants.some((v: any) => v.color.toUpperCase() === trimmed.toUpperCase());
-      if (!exists) {
-        setValue('variants', [
-          ...currentVariants,
-          {
-            size: userSize,
-            color: trimmed,
-            stock: 0,
-            initialStock: 0,
-            variantSku: newVariantSku,
-            location: watchLocation || 'A1'
-          }
-        ]);
+        setValue('variants', nextVariants);
       }
     }
     toast.success(`Color "${trimmed}" agregado`);
@@ -624,10 +656,9 @@ export const ProductForm: React.FC<ProductFormProps> = ({
     setValue('colors', updatedColors);
 
     // Remover también la variante de ese color de la lista de variantes
-    const currentVariants = watch('variants') || [];
-    const remainingVariants = currentVariants.filter((v: any) => v.color !== color);
+    const currentVariants = (watch('variants') || []).filter((v: any) => v.color !== color && v.color !== 'ÚNICO');
 
-    if (remainingVariants.length === 0 && isMaterialOrMachinery) {
+    if (updatedColors.length === 0 && isMaterialOrMachinery) {
       const userSize = (watchSizes && watchSizes.length > 0 && watchSizes[0]) ? watchSizes[0] : 'ESTÁNDAR';
       const isSpecialSku = ['AVIOS', 'MERCHAN_DESIGN', 'MATERIALES'].includes(watchInventoryType);
       const userCorrelative = watchCorrelative && watchCorrelative.trim()
@@ -653,7 +684,24 @@ export const ProductForm: React.FC<ProductFormProps> = ({
         location: watchLocation || 'A1'
       }]);
     } else {
-      setValue('variants', remainingVariants);
+      // Si queda solo 1 variante en avíos, su SKU debe ser igual al SKU base
+      const userSize = (watchSizes && watchSizes.length > 0 && watchSizes[0]) ? watchSizes[0] : 'ESTÁNDAR';
+      const isSpecialSku = ['AVIOS', 'MERCHAN_DESIGN', 'MATERIALES'].includes(watchInventoryType);
+      const userCorrelative = watchCorrelative && watchCorrelative.trim()
+        ? watchCorrelative.replace(/\D/g, '').padStart(4, '0').slice(-4)
+        : undefined;
+      if (currentVariants.length === 1 && isSpecialSku) {
+        currentVariants[0].variantSku = generateAvioSKU({
+          name: watchName,
+          category: watchCategory,
+          size: userSize,
+          color: currentVariants[0].color,
+          location: watchLocation || 'A1',
+          correlative: userCorrelative,
+          existingSku: initialData?.sku
+        });
+      }
+      setValue('variants', currentVariants);
     }
 
     toast.success(`Color "${color}" y su variante eliminados`);
@@ -697,6 +745,23 @@ export const ProductForm: React.FC<ProductFormProps> = ({
         location: watchLocation || 'A1'
       }]);
     } else {
+      // Si queda solo 1 variante en avíos, su SKU debe ser igual al SKU base
+      const userSize = (watchSizes && watchSizes.length > 0 && watchSizes[0]) ? watchSizes[0] : 'ESTÁNDAR';
+      const isSpecialSku = ['AVIOS', 'MERCHAN_DESIGN', 'MATERIALES'].includes(watchInventoryType);
+      const userCorrelative = watchCorrelative && watchCorrelative.trim()
+        ? watchCorrelative.replace(/\D/g, '').padStart(4, '0').slice(-4)
+        : undefined;
+      if (currentVariants.length === 1 && isSpecialSku) {
+        currentVariants[0].variantSku = generateAvioSKU({
+          name: watchName,
+          category: watchCategory,
+          size: userSize,
+          color: currentVariants[0].color,
+          location: watchLocation || 'A1',
+          correlative: userCorrelative,
+          existingSku: initialData?.sku
+        });
+      }
       setValue('variants', currentVariants);
     }
 
@@ -742,11 +807,12 @@ export const ProductForm: React.FC<ProductFormProps> = ({
           stock: data.variants?.[0]?.stock !== undefined ? data.variants[0].stock : (data.variants?.[0]?.initialStock || 0),
           initialStock: data.variants?.[0]?.initialStock || 0,
           location: data.location || undefined,
-          variantSku: data.variants?.[0]?.variantSku || avioSku,
+          variantSku: avioSku,
         }];
       } else {
         data.colors = validColors;
-        const existingVariants = data.variants || [];
+        // Filtrar cualquier variante 'ÚNICO' remanente cuando hay colores reales
+        const existingVariants = (data.variants || []).filter((v: any) => v.color !== 'ÚNICO');
         const baseAvioSku = isSpecialSku
           ? generateAvioSKU({
               name: data.name,
@@ -762,9 +828,25 @@ export const ProductForm: React.FC<ProductFormProps> = ({
           data.sku = baseAvioSku;
         }
 
+        const isOnlyVariant = validColors.length === 1;
+
         const finalVariants: any[] = [];
         validColors.forEach(color => {
           const existing = existingVariants.find((v: any) => v.color === color);
+          const computedVariantSku = isOnlyVariant
+            ? baseAvioSku
+            : (isSpecialSku
+                ? generateAvioSKU({
+                    name: data.name,
+                    category: data.category,
+                    size: userSize,
+                    color,
+                    location: data.location || 'A1',
+                    correlative: userCorrelative,
+                    existingSku: initialData?.sku
+                  })
+                : (existing?.variantSku || undefined));
+
           finalVariants.push({
             id: existing?.id,
             size: userSize,
@@ -772,34 +854,11 @@ export const ProductForm: React.FC<ProductFormProps> = ({
             stock: existing?.stock !== undefined ? existing.stock : (existing?.initialStock || 0),
             initialStock: existing?.initialStock || 0,
             location: data.location || undefined,
-            variantSku: isSpecialSku
-              ? (existing?.variantSku || generateAvioSKU({
-                  name: data.name,
-                  category: data.category,
-                  size: userSize,
-                  color,
-                  location: data.location || 'A1',
-                  correlative: userCorrelative,
-                  existingSku: initialData?.sku
-                }))
-              : (existing?.variantSku || undefined),
+            variantSku: computedVariantSku,
           });
         });
 
-        // Si existe variante ÚNICO en existingVariants y el usuario no la eliminó:
-        const existingUnico = existingVariants.find((v: any) => v.color === 'ÚNICO');
-        if (existingUnico) {
-          finalVariants.push({
-            id: existingUnico.id,
-            size: userSize,
-            color: 'ÚNICO',
-            stock: existingUnico.stock !== undefined ? existingUnico.stock : (existingUnico.initialStock || 0),
-            initialStock: existingUnico.initialStock || 0,
-            location: data.location || undefined,
-            variantSku: existingUnico.variantSku,
-          });
-        }
-
+        // Si hay colores definidos, NUNCA incluir la variante 'ÚNICO'
         data.variants = finalVariants;
       }
     } else if (data.sizes && data.sizes.length > 0 && data.colors && data.colors.length > 0 && !data.op) {

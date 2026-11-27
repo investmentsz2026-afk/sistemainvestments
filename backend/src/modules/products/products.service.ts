@@ -108,7 +108,7 @@ export class ProductsService {
 
     // Si hay variantes, crearlas
     if (createProductDto.variants && createProductDto.variants.length > 0) {
-      const isOnlyVariant = createProductDto.variants.length === 1 && (createProductDto.variants[0].color === 'ÚNICO' || !createProductDto.colors || createProductDto.colors.length <= 1);
+      const isOnlyVariant = createProductDto.variants.length === 1;
       for (const variant of createProductDto.variants) {
         await this.createVariant(userId, product.id, variant, isOnlyVariant);
       }
@@ -159,8 +159,12 @@ export class ProductsService {
 
     // Generar SKU único para la variante si no se proporciona uno manual
     let variantSku = createVariantDto.variantSku;
-    if (!variantSku) {
-      if (product.inventoryType === 'AVIOS' || product.inventoryType === 'MERCHAN_DESIGN' || product.inventoryType === 'MATERIALES') {
+    const isAvioOrMat = product.inventoryType === 'AVIOS' || product.inventoryType === 'MERCHAN_DESIGN' || product.inventoryType === 'MATERIALES';
+
+    if (isOnlyVariant && isAvioOrMat) {
+      variantSku = product.sku;
+    } else if (!variantSku) {
+      if (isAvioOrMat) {
         variantSku = generateAvioSKU({
           name: product.name,
           category: product.category,
@@ -302,76 +306,109 @@ export class ProductsService {
 
     const isAvioOrMerchan = updatedProduct.inventoryType === 'AVIOS' || updatedProduct.inventoryType === 'MERCHAN_DESIGN' || updatedProduct.inventoryType === 'MATERIALES';
 
-    // Si el SKU cambió, actualizar todos los variantSku de sus variantes
-    if (productData.sku && productData.sku !== product.sku) {
-      const isOnlyVariant = updatedProduct.variants.length === 1;
-      for (const variant of updatedProduct.variants) {
-        const variantSku = isOnlyVariant 
-          ? productData.sku 
-          : (isAvioOrMerchan
-            ? generateAvioSKU({
+    // Si NO se especificó arreglo de variantes en el DTO, sincronizar variantes existentes con cambios en SKU o campos base
+    if (!variants || !Array.isArray(variants)) {
+      if (productData.sku && productData.sku !== product.sku) {
+        const isOnlyVariant = updatedProduct.variants.length === 1;
+        for (const variant of updatedProduct.variants) {
+          const variantSku = (isOnlyVariant || (isAvioOrMerchan && isOnlyVariant))
+            ? productData.sku 
+            : (isAvioOrMerchan
+              ? generateAvioSKU({
+                  name: updatedProduct.name,
+                  category: updatedProduct.category,
+                  size: variant.size,
+                  color: variant.color,
+                  location: variant.location || updatedProduct.location || 'A1',
+                  correlative: correlative,
+                  existingSku: productData.sku,
+                })
+              : generateVariantSKU(
+                  productData.sku,
+                  variant.size,
+                  variant.color
+                ));
+          await this.prisma.productVariant.update({
+            where: { id: variant.id },
+            data: { 
+              variantSku,
+              location: variant.location || productData.location || undefined
+            },
+          });
+        }
+      } else if (isAvioOrMerchan && (productData.location !== undefined || productData.name !== undefined || productData.category !== undefined || correlative !== undefined)) {
+        const newBaseSku = generateAvioSKU({
+          name: updatedProduct.name,
+          category: updatedProduct.category,
+          size: updatedProduct.sizes?.[0] || 'ESTÁNDAR',
+          color: updatedProduct.colors?.[0] || 'ÚNICO',
+          location: updatedProduct.location || 'A1',
+          correlative: correlative,
+          existingSku: product.sku,
+        });
+
+        await this.prisma.product.update({
+          where: { id },
+          data: { sku: newBaseSku },
+        });
+
+        const isOnlyVar = updatedProduct.variants.length === 1;
+        for (const variant of updatedProduct.variants) {
+          const variantSku = isOnlyVar
+            ? newBaseSku
+            : generateAvioSKU({
                 name: updatedProduct.name,
                 category: updatedProduct.category,
                 size: variant.size,
                 color: variant.color,
                 location: variant.location || updatedProduct.location || 'A1',
                 correlative: correlative,
-                existingSku: productData.sku,
-              })
-            : generateVariantSKU(
-                productData.sku,
-                variant.size,
-                variant.color
-              ));
-        await this.prisma.productVariant.update({
-          where: { id: variant.id },
-          data: { 
-            variantSku,
-            location: variant.location || productData.location || undefined
-          },
-        });
-      }
-    } else if (isAvioOrMerchan && (productData.location !== undefined || productData.name !== undefined || productData.category !== undefined || correlative !== undefined)) {
-      const newBaseSku = generateAvioSKU({
-        name: updatedProduct.name,
-        category: updatedProduct.category,
-        size: updatedProduct.sizes?.[0] || 'ESTÁNDAR',
-        color: updatedProduct.colors?.[0] || 'ÚNICO',
-        location: updatedProduct.location || 'A1',
-        correlative: correlative,
-        existingSku: product.sku,
-      });
-
-      await this.prisma.product.update({
-        where: { id },
-        data: { sku: newBaseSku },
-      });
-
-      for (const variant of updatedProduct.variants) {
-        const variantSku = generateAvioSKU({
-          name: updatedProduct.name,
-          category: updatedProduct.category,
-          size: variant.size,
-          color: variant.color,
-          location: variant.location || updatedProduct.location || 'A1',
-          correlative: correlative,
-          existingSku: variant.variantSku || product.sku,
-        });
-        await this.prisma.productVariant.update({
-          where: { id: variant.id },
-          data: { 
-            variantSku,
-            location: variant.location || updatedProduct.location || undefined
-          },
-        });
+                existingSku: variant.variantSku || product.sku,
+              });
+          await this.prisma.productVariant.update({
+            where: { id: variant.id },
+            data: { 
+              variantSku,
+              location: variant.location || updatedProduct.location || undefined
+            },
+          });
+        }
       }
     }
 
-    // Manejar variantes si se proporcionan
+    // Manejar variantes si se proporcionan explícitamente
     if (variants && Array.isArray(variants)) {
-      const variantIdsToKeep: string[] = [];
+      const isOnlyVariant = variants.length === 1;
+      const variantIdsToKeep = variants.filter(v => v.id).map(v => v.id);
 
+      // 1. ELIMINAR PRIMERO las variantes que no están en la nueva lista para liberar SKUs y restricciones
+      const variantsToDelete = product.variants.filter(
+        v => !variantIdsToKeep.includes(v.id)
+      );
+
+      for (const variant of variantsToDelete) {
+        try {
+          await this.prisma.purchaseItem.updateMany({
+            where: { variantId: variant.id },
+            data: { variantId: null },
+          });
+          await this.prisma.movement.deleteMany({
+            where: { variantId: variant.id },
+          });
+          await this.prisma.productVariant.delete({
+            where: { id: variant.id },
+          });
+        } catch (err) {
+          console.error(`Error deleting variant ${variant.id}:`, err);
+        }
+      }
+
+      // 2. ACTUALIZAR O CREAR las variantes proporcionadas
       for (const variant of variants) {
+        const assignedVariantSku = (isAvioOrMerchan && isOnlyVariant)
+          ? updatedProduct.sku
+          : (variant.variantSku || undefined);
+
         if (variant.id) {
           // Actualizar variante existente
           const stockValue = variant.stock !== undefined ? variant.stock : variant.initialStock;
@@ -381,43 +418,20 @@ export class ProductsService {
               size: variant.size,
               color: variant.color,
               stock: stockValue !== undefined ? stockValue : undefined,
-              variantSku: variant.variantSku || undefined,
+              variantSku: assignedVariantSku,
               location: variant.location || productData.location || undefined,
             },
           });
-          variantIdsToKeep.push(variant.id);
         } else {
           // Crear nueva variante
           const stockValue = variant.stock !== undefined ? variant.stock : variant.initialStock;
-          const isOnlyVariant = variants.length === 1;
-          const newVariant = await this.createVariant(userId, id, {
+          await this.createVariant(userId, id, {
             size: variant.size,
             color: variant.color,
-            variantSku: variant.variantSku,
+            variantSku: assignedVariantSku,
             initialStock: stockValue || 0,
           }, isOnlyVariant);
-          if (newVariant.id) {
-            variantIdsToKeep.push(newVariant.id);
-          }
         }
-      }
-
-      // Eliminar variantes que no están en la nueva lista
-      const variantsToDelete = product.variants.filter(
-        v => !variantIdsToKeep.includes(v.id)
-      );
-
-      for (const variant of variantsToDelete) {
-        await this.prisma.purchaseItem.updateMany({
-          where: { variantId: variant.id },
-          data: { variantId: null },
-        });
-        await this.prisma.movement.deleteMany({
-          where: { variantId: variant.id },
-        });
-        await this.prisma.productVariant.delete({
-          where: { id: variant.id },
-        });
       }
     }
 
