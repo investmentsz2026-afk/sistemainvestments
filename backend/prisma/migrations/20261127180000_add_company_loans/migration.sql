@@ -83,3 +83,52 @@ DO $$ BEGIN
         ALTER TABLE "company_loan_investments" ADD CONSTRAINT "company_loan_investments_loan_id_fkey" FOREIGN KEY ("loan_id") REFERENCES "company_loans"("id") ON DELETE CASCADE ON UPDATE CASCADE;
     END IF;
 END $$;
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "inventory_audits" (
+    "id" TEXT NOT NULL,
+    "period" TEXT NOT NULL,
+    "inventory_type" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'EN_PROCESO',
+    "total_items" INTEGER NOT NULL DEFAULT 0,
+    "matched_items" INTEGER NOT NULL DEFAULT 0,
+    "mismatched_items" INTEGER NOT NULL DEFAULT 0,
+    "total_difference" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "applied_adjustment" BOOLEAN NOT NULL DEFAULT false,
+    "notes" TEXT,
+    "user_id" TEXT,
+    "user_name" TEXT,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "closed_at" TIMESTAMP(3),
+
+    CONSTRAINT "inventory_audits_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "inventory_audit_items" (
+    "id" TEXT NOT NULL,
+    "audit_id" TEXT NOT NULL,
+    "variant_id" TEXT NOT NULL,
+    "product_id" TEXT,
+    "product_name" TEXT NOT NULL,
+    "variant_sku" TEXT NOT NULL,
+    "size" TEXT,
+    "color" TEXT,
+    "location" TEXT,
+    "system_stock" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "counted_stock" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "difference" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "is_checked" BOOLEAN NOT NULL DEFAULT false,
+    "observation" TEXT,
+    "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "inventory_audit_items_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "idx_inventory_audits_period_type" ON "inventory_audits"("period", "inventory_type");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "idx_inventory_audit_items_audit" ON "inventory_audit_items"("audit_id");
+

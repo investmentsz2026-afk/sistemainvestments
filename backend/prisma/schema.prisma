@@ -787,3 +787,46 @@ model CompanyLoanInvestment {
 
   @@map("company_loan_investments")
 }
+
+model InventoryAudit {
+  id                String    @id @default(cuid())
+  period            String
+  inventoryType     String    @map("inventory_type")
+  status            String    @default("EN_PROCESO")
+  totalItems        Int       @default(0) @map("total_items")
+  matchedItems      Int       @default(0) @map("matched_items")
+  mismatchedItems   Int       @default(0) @map("mismatched_items")
+  totalDifference   Float     @default(0) @map("total_difference")
+  appliedAdjustment Boolean   @default(false) @map("applied_adjustment")
+  notes             String?
+  userId            String?   @map("user_id")
+  userName          String?   @map("user_name")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at")
+  closedAt          DateTime? @map("closed_at")
+
+  @@index([period, inventoryType], map: "idx_inventory_audits_period_type")
+  @@map("inventory_audits")
+}
+
+model InventoryAuditItem {
+  id           String   @id @default(cuid())
+  auditId      String   @map("audit_id")
+  variantId    String   @map("variant_id")
+  productId    String?  @map("product_id")
+  productName  String   @map("product_name")
+  variantSku   String   @map("variant_sku")
+  size         String?
+  color        String?
+  location     String?
+  systemStock  Float    @default(0) @map("system_stock")
+  countedStock Float    @default(0) @map("counted_stock")
+  difference   Float    @default(0)
+  isChecked    Boolean  @default(false) @map("is_checked")
+  observation  String?
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([auditId], map: "idx_inventory_audit_items_audit")
+  @@map("inventory_audit_items")
+}
+
