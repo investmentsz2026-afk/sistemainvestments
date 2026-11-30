@@ -20,6 +20,7 @@ import { ProductionOrdersModule } from './modules/production-orders/production-o
 import { ReturnsModule } from './modules/returns/returns.module';
 import { HrModule } from './modules/hr/hr.module';
 import { LoansModule } from './modules/loans/loans.module';
+import { ExpensesModule } from './modules/expenses/expenses.module';
 import { AppController } from './app.controller';
 import { PrismaService } from './database/prisma.service';
 
@@ -48,6 +49,7 @@ import { PrismaService } from './database/prisma.service';
     ReturnsModule,
     HrModule,
     LoansModule,
+    ExpensesModule,
   ],
   controllers: [AppController],
   providers: [],

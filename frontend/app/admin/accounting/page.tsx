@@ -38,7 +38,8 @@ import {
     Scissors,
     Package,
     Banknote,
-    Sprout
+    Sprout,
+    Receipt
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 
@@ -50,7 +51,7 @@ export default function AccountingPage() {
 
     // Sub-modules navigation
     const [activeSection, setActiveSection] = useState<
-        'BALANCE_RESULTADOS' | 'LIBRO_INGRESOS' | 'COMPRAS_SERVICIOS' | 'COSTOS_UNITARIOS' | 'OBLIGACIONES_TRIBUTARIAS' | 'PRESTAMOS_FINANCIAMIENTO'
+        'BALANCE_RESULTADOS' | 'LIBRO_INGRESOS' | 'COMPRAS_SERVICIOS' | 'COSTOS_UNITARIOS' | 'OBLIGACIONES_TRIBUTARIAS' | 'PRESTAMOS_FINANCIAMIENTO' | 'GASTOS_OPERATIVOS'
     >('BALANCE_RESULTADOS');
 
     // Period filter for Balance, Taxes & Executive Summary
@@ -67,6 +68,8 @@ export default function AccountingPage() {
     const [costSummary, setCostSummary] = useState<any[]>([]);
     const [loans, setLoans] = useState<any[]>([]);
     const [loanStats, setLoanStats] = useState<any>(null);
+    const [expensesList, setExpensesList] = useState<any[]>([]);
+    const [expenseStats, setExpenseStats] = useState<any>(null);
     const [isLoading, setIsLoading] = useState(true);
 
     // Libro de Ingresos filters
@@ -142,7 +145,7 @@ export default function AccountingPage() {
     const fetchAllAccountingData = async () => {
         setIsLoading(true);
         try {
-            const [letrasRes, salesRes, purchasesRes, costRes, suppliersRes, loansRes, loanStatsRes] = await Promise.all([
+            const [letrasRes, salesRes, purchasesRes, costRes, suppliersRes, loansRes, loanStatsRes, expensesRes, expenseStatsRes] = await Promise.all([
                 api.get('/sales/letras').catch(() => ({ data: [] })),
                 api.get('/sales').catch(() => ({ data: [] })),
                 api.get('/purchases').catch(() => ({ data: { data: [] } })),
@@ -150,6 +153,8 @@ export default function AccountingPage() {
                 api.get('/suppliers').catch(() => ({ data: { data: [] } })),
                 api.get('/loans').catch(() => ({ data: [] })),
                 api.get('/loans/stats').catch(() => ({ data: null })),
+                api.get('/expenses').catch(() => ({ data: { expenses: [], totalAmount: 0 } })),
+                api.get('/expenses/stats').catch(() => ({ data: null })),
             ]);
 
             const paidLetrasOnly = (letrasRes.data || []).filter((l: any) => l.status === 'PAGADO');
@@ -157,6 +162,8 @@ export default function AccountingPage() {
             setSales(salesRes.data || []);
             setLoans(loansRes.data || []);
             setLoanStats(loanStatsRes.data || null);
+            setExpensesList(expensesRes.data?.expenses || []);
+            setExpenseStats(expenseStatsRes.data || null);
 
             const purList = Array.isArray(purchasesRes.data?.data)
                 ? purchasesRes.data.data
@@ -482,6 +489,15 @@ export default function AccountingPage() {
             loans.reduce((acc, l) => acc + (Number(l.remainingAmount) || 0), 0) * 100
         ) / 100;
 
+        // Operational Expenses in period
+        const periodExpenses = expensesList.filter(e => isDateInPeriod(e.expenseDate));
+        const periodExpensesTotal = Math.round(
+            periodExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0) * 100
+        ) / 100;
+        const globalExpensesTotal = Math.round(
+            expensesList.reduce((acc, e) => acc + (Number(e.amount) || 0), 0) * 100
+        ) / 100;
+
         // Net Profit calculations:
         // 1. Real Cash Net Profit (Flujo de Caja Neto Real = Dinero Cobrado + Préstamos - Gastos Pagados - Letras Préstamo)
         const totalCashInflows = Math.round((netCollectedInPeriod + loansNetInPeriod) * 100) / 100;
@@ -569,8 +585,11 @@ export default function AccountingPage() {
             globalLoansPendingDebt,
             totalCashInflows,
             totalCashOutflows,
+            periodExpenses,
+            periodExpensesTotal,
+            globalExpensesTotal,
         };
-    }, [unifiedIncomes, sales, purchases, loans, periodMode, selectedYear, selectedMonth, selectedSemester]);
+    }, [unifiedIncomes, sales, purchases, loans, expensesList, periodMode, selectedYear, selectedMonth, selectedSemester]);
 
     // 3. Filtered Purchases & Services for the Compras y Servicios tab
     const filteredPurchasesList = useMemo(() => {
@@ -863,6 +882,17 @@ export default function AccountingPage() {
                         <Banknote className="w-4 h-4 text-emerald-600" />
                         6. Préstamos e Inversiones ({loans.length})
                     </button>
+                    <button
+                        onClick={() => setActiveSection('GASTOS_OPERATIVOS')}
+                        className={`pb-4 px-2 text-xs sm:text-sm font-black uppercase tracking-wider border-b-2 transition flex items-center gap-2 ${
+                            activeSection === 'GASTOS_OPERATIVOS'
+                                ? 'border-rose-600 text-slate-900'
+                                : 'border-transparent text-slate-400 hover:text-slate-700'
+                        }`}
+                    >
+                        <Receipt className="w-4 h-4 text-rose-600" />
+                        7. Gastos Operativos ({expensesList.length})
+                    </button>
                 </div>
 
                 {/* =========================================================================================
@@ -1057,6 +1087,20 @@ export default function AccountingPage() {
                                             Falta Pagar a Proveedores ({periodBalance.financedInLetrasCount} compras en letras • {periodBalance.pendingInstallmentsCount} letras pendientes)
                                         </span>
                                         <span className="font-black text-rose-600 text-sm">S/. {periodBalance.totalPendingToPay.toFixed(2)}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center p-3.5 bg-rose-50/80 rounded-2xl border border-rose-200">
+                                        <div>
+                                            <span className="text-slate-800 uppercase block">Gastos Operativos (Luz, Alquiler, Planilla, etc.)</span>
+                                            <span className="text-[10px] text-rose-600 font-medium">
+                                                {periodBalance.periodExpenses.length} gastos en el período • Total acumulado: S/. {periodBalance.globalExpensesTotal.toFixed(2)}
+                                            </span>
+                                        </div>
+                                        <div className="text-right">
+                                            <span className="font-black text-rose-600 text-sm block">S/. {periodBalance.periodExpensesTotal.toFixed(2)}</span>
+                                            <Link href="/admin/expenses" className="text-[10px] text-indigo-600 hover:underline font-bold">
+                                                Ver Módulo Gastos &rarr;
+                                            </Link>
+                                        </div>
                                     </div>
                                     <div className="flex justify-between items-center p-4 bg-slate-900 text-white rounded-2xl">
                                         <span className="font-black uppercase">Total Gastos y Costos del Período</span>
@@ -2046,6 +2090,146 @@ export default function AccountingPage() {
                                     </div>
                                 );
                             })()}
+                        </div>
+                    </div>
+                )}
+
+                {/* =========================================================================================
+                    SUB-MÓDULO 7: GASTOS Y COSTOS OPERATIVOS
+                ========================================================================================= */}
+                {activeSection === 'GASTOS_OPERATIVOS' && (
+                    <div className="space-y-8">
+                        {/* Header and Quick Link to /admin/expenses */}
+                        <div className="bg-white rounded-[2.2rem] border border-slate-100 p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="flex items-center gap-3">
+                                <div className="p-3 bg-rose-50 text-rose-600 rounded-2xl">
+                                    <Receipt className="w-6 h-6" />
+                                </div>
+                                <div>
+                                    <h3 className="text-base font-black text-slate-900 uppercase">
+                                        Gastos y Costos Operativos de la Empresa
+                                    </h3>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">
+                                        Control de egresos, servicios, planillas, alquileres y gastos operativos
+                                    </p>
+                                </div>
+                            </div>
+                            <Link
+                                href="/admin/expenses"
+                                className="inline-flex items-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition shadow-sm"
+                            >
+                                <Plus className="w-4 h-4" />
+                                Gestionar y Registrar Gastos
+                            </Link>
+                        </div>
+
+                        {/* Financial KPIs for Expenses */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                            <div className="bg-white border border-rose-100 rounded-[2.2rem] p-6 shadow-md">
+                                <div className="text-[10px] text-rose-500 font-black uppercase tracking-wider">Total Gastos Acumulados</div>
+                                <div className="text-2xl font-black text-rose-600 mt-2">
+                                    S/. {(expenseStats?.totalAccumulated || 0).toFixed(2)}
+                                </div>
+                                <div className="text-[9px] text-slate-400 font-bold uppercase mt-1">
+                                    {expensesList.length} egresos registrados en total
+                                </div>
+                            </div>
+
+                            <div className="bg-white border border-amber-100 rounded-[2.2rem] p-6 shadow-md">
+                                <div className="text-[10px] text-amber-600 font-black uppercase tracking-wider">Gastos en este Período</div>
+                                <div className="text-2xl font-black text-amber-600 mt-2">
+                                    S/. {periodBalance.periodExpensesTotal.toFixed(2)}
+                                </div>
+                                <div className="text-[9px] text-amber-500 font-bold uppercase mt-1">
+                                    {periodBalance.periodExpenses.length} gastos dentro del filtro contable
+                                </div>
+                            </div>
+
+                            <div className="bg-white border border-purple-100 rounded-[2.2rem] p-6 shadow-md">
+                                <div className="text-[10px] text-purple-600 font-black uppercase tracking-wider">Categoría Mayor Gasto</div>
+                                <div className="text-xl font-black text-slate-900 mt-2 truncate">
+                                    {expenseStats?.topCategory?.categoryName || 'Sin datos'}
+                                </div>
+                                <div className="text-[9px] text-purple-600 font-bold uppercase mt-1">
+                                    S/. {(expenseStats?.topCategory?.total || 0).toFixed(2)} acumulado
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Recent Expenses List */}
+                        <div className="bg-white rounded-[2.2rem] border border-slate-100 p-7 shadow-lg space-y-4">
+                            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                                <div>
+                                    <h3 className="text-base font-black text-slate-900 uppercase">Listado de Gastos Registrados</h3>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Detalle de egresos y comprobantes</p>
+                                </div>
+                                <Link
+                                    href="/admin/expenses"
+                                    className="text-xs font-bold text-rose-600 hover:underline flex items-center gap-1"
+                                >
+                                    Ver todos los gastos <ArrowRight className="w-3.5 h-3.5" />
+                                </Link>
+                            </div>
+
+                            {expensesList.length === 0 ? (
+                                <div className="text-center py-8 text-xs text-slate-400">
+                                    No hay gastos registrados en el sistema.
+                                </div>
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse text-xs">
+                                        <thead>
+                                            <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                                                <th className="pb-3">Código</th>
+                                                <th className="pb-3">Fecha</th>
+                                                <th className="pb-3">Categoría</th>
+                                                <th className="pb-3">Motivo / Comentario</th>
+                                                <th className="pb-3">Beneficiario</th>
+                                                <th className="pb-3 text-right">Monto (S/.)</th>
+                                                <th className="pb-3 text-center">Comprobante</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-50 font-bold text-slate-700">
+                                            {expensesList.slice(0, 15).map((exp: any) => (
+                                                <tr key={exp.id} className="hover:bg-slate-50/50 transition">
+                                                    <td className="py-3 font-mono text-[10px] text-slate-500">{exp.code}</td>
+                                                    <td className="py-3 text-slate-500">{new Date(exp.expenseDate).toLocaleDateString('es-PE')}</td>
+                                                    <td className="py-3">
+                                                        <span
+                                                            className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase"
+                                                            style={{
+                                                                backgroundColor: `${exp.category?.color || '#3B82F6'}15`,
+                                                                color: exp.category?.color || '#3B82F6',
+                                                            }}
+                                                        >
+                                                            {exp.category?.name || 'General'}
+                                                        </span>
+                                                    </td>
+                                                    <td className="py-3 text-slate-900 max-w-xs truncate">{exp.description}</td>
+                                                    <td className="py-3 text-slate-600">{exp.beneficiary || '—'}</td>
+                                                    <td className="py-3 text-right font-black text-rose-600 text-sm">
+                                                        - S/. {Number(exp.amount).toFixed(2)}
+                                                    </td>
+                                                    <td className="py-3 text-center">
+                                                        {exp.voucherUrl ? (
+                                                            <a
+                                                                href={exp.voucherUrl}
+                                                                target="_blank"
+                                                                rel="noreferrer"
+                                                                className="text-xs font-bold text-blue-600 hover:underline"
+                                                            >
+                                                                Ver
+                                                            </a>
+                                                        ) : (
+                                                            <span className="text-slate-300">—</span>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}

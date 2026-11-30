@@ -30,6 +30,7 @@ model User {
   roles           Role[]           @relation("UserRoles")
   advancesCreated ClientAdvance[]  @relation("AdvanceCreator")
   loansCreated    CompanyLoan[]    @relation("LoanCreator")
+  expensesCreated Expense[]        @relation("ExpenseCreator")
 
   @@map("users")
 }
@@ -828,5 +829,44 @@ model InventoryAuditItem {
 
   @@index([auditId], map: "idx_inventory_audit_items_audit")
   @@map("inventory_audit_items")
+}
+
+model ExpenseCategory {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  description String?
+  color       String?   @default("#3B82F6")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  expenses    Expense[]
+
+  @@map("expense_categories")
+}
+
+model Expense {
+  id             String          @id @default(cuid())
+  code           String          @unique
+  categoryId     String          @map("category_id")
+  amount         Float
+  expenseDate    DateTime        @map("expense_date")
+  description    String
+  beneficiary    String?
+  paymentMethod  String          @default("EFECTIVO") @map("payment_method")
+  reference      String?
+  voucherUrl     String?         @map("voucher_url")
+  status         String          @default("PAGADO")
+  notes          String?
+  createdById    String?         @map("created_by_id")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at")
+
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy      User?           @relation("ExpenseCreator", fields: [createdById], references: [id])
+
+  @@index([categoryId], map: "idx_expenses_category_id")
+  @@index([expenseDate], map: "idx_expenses_date")
+  @@map("expenses")
 }
 
