@@ -104,6 +104,17 @@ export class PurchasesController {
         }
     }
 
+    @Patch(':id/attachment')
+    @Roles('LOGISTICA', 'ADMIN', 'CONTABILIDAD')
+    async updateAttachment(@Param('id') id: string, @Body() body: { invoiceFileUrl?: string; paymentMethod?: string }) {
+        try {
+            const result = await this.purchasesService.updateAttachment(id, body);
+            return { success: true, message: 'Documento / método de pago actualizado', data: result };
+        } catch (error) {
+            return { success: false, message: error.message };
+        }
+    }
+
     @Get(':id')
     @Roles('LOGISTICA', 'ADMIN', 'CONTABILIDAD', 'UDP')
     async findOne(@Param('id') id: string) {

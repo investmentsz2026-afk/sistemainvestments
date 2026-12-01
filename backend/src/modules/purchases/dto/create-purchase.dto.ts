@@ -60,6 +60,14 @@ export class CreatePurchaseDto {
     @IsString()
     notes?: string;
 
+    @IsOptional()
+    @IsString()
+    paymentMethod?: string;
+
+    @IsOptional()
+    @IsString()
+    invoiceFileUrl?: string;
+
     @IsArray()
     @ValidateNested({ each: true })
     @Type(() => PurchaseItemDto)

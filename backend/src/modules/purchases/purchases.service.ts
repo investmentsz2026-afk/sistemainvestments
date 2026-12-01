@@ -8,10 +8,16 @@ export class PurchasesService {
     constructor(private prisma: PrismaService) { }
 
     async create(userId: string, dto: CreatePurchaseDto) {
-        const { invoiceNumber, op, notes, items, type, supplierId } = dto;
+        const { invoiceNumber, op, notes, items, type, supplierId, paymentMethod, invoiceFileUrl } = dto;
 
         return this.prisma.$transaction(async (prisma) => {
             const totalAmount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+            const metadata: any = {};
+            if (paymentMethod) metadata.paymentMethod = paymentMethod;
+            if (invoiceFileUrl) metadata.invoiceFileUrl = invoiceFileUrl;
+            const cleanNotes = notes ? this.extractNotesAndMetadata(notes).userNotes : '';
+            const finalNotes = this.combineNotesAndMetadata(cleanNotes, metadata) || null;
 
             const initialStatus = type === 'SERVICE' ? 'DISPONIBLE' : 'EN_CALIDAD';
             const purchase = await prisma.purchase.create({
@@ -20,7 +26,7 @@ export class PurchasesService {
                     invoiceNumber,
                     op,
                     supplierId: supplierId || null,
-                    notes,
+                    notes: finalNotes,
                     totalAmount,
                     status: initialStatus,
                     userId,
@@ -45,7 +51,7 @@ export class PurchasesService {
                 },
             });
 
-            return purchase;
+            return this.formatPurchaseRecord(purchase);
         });
     }
 
@@ -96,7 +102,7 @@ export class PurchasesService {
             paidAmount,
             pendingAmount,
             dueDate: rawFinance?.dueDate || null,
-            paymentMethod: rawFinance?.paymentMethod || 'TRANSFERENCIA',
+            paymentMethod: rawFinance?.paymentMethod || usageInfo?.paymentMethod || 'TRANSFERENCIA',
             operationNumber: rawFinance?.operationNumber || '',
             voucherUrl: rawFinance?.voucherUrl || '',
             paymentDate: rawFinance?.paymentDate || null,
@@ -115,6 +121,8 @@ export class PurchasesService {
             rawNotes: p.notes,
             usageInfo,
             financeInfo,
+            paymentMethod: usageInfo?.paymentMethod || (rawFinance?.isConfigured ? rawFinance?.paymentMethod : '') || '',
+            invoiceFileUrl: usageInfo?.invoiceFileUrl || '',
             isUsed: p.status === 'UTILIZADO' || !!usageInfo?.isUsed,
         };
     }
@@ -639,14 +647,53 @@ export class PurchasesService {
         return list;
     }
 
+    async updateAttachment(id: string, data: { invoiceFileUrl?: string; paymentMethod?: string }) {
+        const existing = await this.prisma.purchase.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Compra no encontrada');
+
+        const { userNotes, metadata } = this.extractNotesAndMetadata(existing.notes);
+        if (data.invoiceFileUrl !== undefined) {
+            metadata.invoiceFileUrl = data.invoiceFileUrl;
+        }
+        if (data.paymentMethod !== undefined) {
+            metadata.paymentMethod = data.paymentMethod;
+        }
+
+        const updatedNotes = this.combineNotesAndMetadata(userNotes, metadata);
+
+        const updated = await this.prisma.purchase.update({
+            where: { id },
+            data: { notes: updatedNotes },
+            include: {
+                items: {
+                    include: {
+                        qualityControl: {
+                            include: { confirmedBy: { select: { name: true } } }
+                        }
+                    }
+                },
+                user: { select: { name: true, email: true } },
+                supplier: true,
+            },
+        });
+
+        return this.formatPurchaseRecord(updated);
+    }
+
     async update(id: string, dto: CreatePurchaseDto) {
         const existing = await this.prisma.purchase.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Compra no encontrada');
 
-        const { invoiceNumber, op, notes, items, type, supplierId } = dto;
+        const { invoiceNumber, op, notes, items, type, supplierId, paymentMethod, invoiceFileUrl } = dto;
         const totalAmount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
         const { metadata } = this.extractNotesAndMetadata(existing.notes);
+        if (paymentMethod !== undefined) {
+            metadata.paymentMethod = paymentMethod;
+        }
+        if (invoiceFileUrl !== undefined) {
+            metadata.invoiceFileUrl = invoiceFileUrl;
+        }
         const cleanIncomingNotes = notes ? this.extractNotesAndMetadata(notes).userNotes : '';
         const finalNotes = this.combineNotesAndMetadata(cleanIncomingNotes, metadata);
 
