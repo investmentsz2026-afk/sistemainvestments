@@ -143,7 +143,9 @@ export default function NewSamplePage() {
             // Fallback to /products if needed
             try {
                 const fallbackResp = await api.get('/products');
-                const list = (fallbackResp.data || []).filter((p: any) => p.inventoryType === 'TERMINADOS' && p.isActive);
+                const list = (fallbackResp.data || []).filter((p: any) =>
+                    ['TERMINADOS', 'TALLAS ESPECIALES', 'ESPECIALES'].includes(p.inventoryType) && p.isActive
+                );
                 setMasterProducts(list);
             } catch (fallbackErr) {
                 console.error('Fallback error:', fallbackErr);
@@ -439,6 +441,11 @@ export default function NewSamplePage() {
                                                     <span className="text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-100 px-2 py-0.5 rounded-md uppercase">
                                                         {selectedMasterProduct.category || 'Confección'}
                                                     </span>
+                                                    {(selectedMasterProduct.inventoryType === 'TALLAS ESPECIALES' || selectedMasterProduct.inventoryType === 'ESPECIALES') && (
+                                                        <span className="text-[10px] font-black bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-md uppercase">
+                                                            Tallas Especiales
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <p className="text-xs text-slate-500 font-bold mt-0.5">
                                                     SKU: <span className="font-mono text-slate-800">{selectedMasterProduct.sku}</span>
@@ -529,9 +536,16 @@ export default function NewSamplePage() {
                                                                             )}
                                                                         </div>
                                                                         <div className="min-w-0">
-                                                                            <p className="text-xs font-black text-slate-900 group-hover:text-indigo-600 uppercase truncate">
-                                                                                {p.name}
-                                                                            </p>
+                                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                                                <p className="text-xs font-black text-slate-900 group-hover:text-indigo-600 uppercase truncate">
+                                                                                    {p.name}
+                                                                                </p>
+                                                                                {(p.inventoryType === 'TALLAS ESPECIALES' || p.inventoryType === 'ESPECIALES') && (
+                                                                                    <span className="text-[9px] font-black bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded uppercase shrink-0">
+                                                                                        Tallas Especiales
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
                                                                             <p className="text-[10px] text-slate-400 font-bold mt-0.5">
                                                                                 SKU: {p.sku} • {p.category || 'Confección'}
                                                                             </p>

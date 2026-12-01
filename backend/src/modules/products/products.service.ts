@@ -491,7 +491,9 @@ export class ProductsService {
   async getFinishedMasterProducts(query?: string) {
     const where: any = {
       isActive: true,
-      inventoryType: 'TERMINADOS',
+      inventoryType: {
+        in: ['TERMINADOS', 'TALLAS ESPECIALES', 'ESPECIALES'],
+      },
     };
 
     if (query && query.trim()) {
@@ -513,12 +515,13 @@ export class ProductsService {
     const masterMap = new Map<string, any>();
 
     for (const prod of products) {
-      const key = prod.name.trim().toUpperCase();
+      const key = `${prod.name.trim().toUpperCase()}__${prod.inventoryType || 'TERMINADOS'}`;
       if (!masterMap.has(key)) {
         masterMap.set(key, {
           id: prod.id,
           name: prod.name.trim(),
           category: prod.category,
+          inventoryType: prod.inventoryType,
           sku: prod.sku,
           description: prod.description,
           imageUrl: prod.imageUrl,
