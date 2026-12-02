@@ -21,22 +21,37 @@ import {
     AlertTriangle,
     Sparkles,
     Tag,
-    Clock
+    Clock,
+    Layers
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const PROCESS_OPTIONS = [
+const DEFAULT_PROCESS_OPTIONS = [
     { id: 'Corte', label: 'Corte', icon: Box, color: 'text-orange-500', bg: 'bg-orange-50', border: 'border-orange-100' },
     { id: 'Confección', label: 'Confección', icon: CheckSquare, color: 'text-blue-500', bg: 'bg-blue-50', border: 'border-blue-100' },
+    { id: 'Bordado', label: 'Bordado', icon: Sparkles, color: 'text-pink-500', bg: 'bg-pink-50', border: 'border-pink-100' },
     { id: 'Lavado', label: 'Lavado', icon: Search, color: 'text-cyan-500', bg: 'bg-cyan-50', border: 'border-cyan-100' },
     { id: 'Acabados', label: 'Acabados', icon: FileText, color: 'text-purple-500', bg: 'bg-purple-50', border: 'border-purple-100' },
 ];
+
+const COLOR_CARD_MAP: Record<string, { color: string; bg: string; border: string }> = {
+    orange: { color: 'text-orange-500', bg: 'bg-orange-50', border: 'border-orange-100' },
+    blue: { color: 'text-blue-500', bg: 'bg-blue-50', border: 'border-blue-100' },
+    pink: { color: 'text-pink-500', bg: 'bg-pink-50', border: 'border-pink-100' },
+    cyan: { color: 'text-cyan-500', bg: 'bg-cyan-50', border: 'border-cyan-100' },
+    purple: { color: 'text-purple-500', bg: 'bg-purple-50', border: 'border-purple-100' },
+    emerald: { color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-100' },
+    amber: { color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-100' },
+    rose: { color: 'text-rose-500', bg: 'bg-rose-50', border: 'border-rose-100' },
+    indigo: { color: 'text-indigo-500', bg: 'bg-indigo-50', border: 'border-indigo-100' },
+};
 
 export default function NewAuditPage() {
     const { user } = useAuth();
     const router = useRouter();
     const [products, setProducts] = useState<any[]>([]);
+    const [processOptions, setProcessOptions] = useState<any[]>(DEFAULT_PROCESS_OPTIONS);
     const [isSaving, setIsSaving] = useState(false);
 
     // Form State
@@ -62,7 +77,33 @@ export default function NewAuditPage() {
     useEffect(() => {
         fetchProducts();
         fetchServices();
+        fetchProcesses();
     }, []);
+
+    const fetchProcesses = async () => {
+        try {
+            const resp = await api.get('/process-audits/processes');
+            if (Array.isArray(resp.data) && resp.data.length > 0) {
+                const mapped = resp.data.map((p: any) => {
+                    const preset = DEFAULT_PROCESS_OPTIONS.find(d => d.id.toLowerCase() === (p.name || '').toLowerCase());
+                    if (preset) return { ...preset, id: p.name, label: p.name };
+                    const palette = COLOR_CARD_MAP[p.color] || COLOR_CARD_MAP.indigo;
+                    return {
+                        id: p.name,
+                        label: p.name,
+                        icon: Layers,
+                        ...palette,
+                    };
+                });
+                setProcessOptions(mapped);
+                if (mapped.length > 0 && !mapped.some((m: any) => m.id === process)) {
+                    setProcess(mapped[0].id);
+                }
+            }
+        } catch (error) {
+            console.error('Error fetching audit processes:', error);
+        }
+    };
 
     const fetchProducts = async () => {
         try {
@@ -111,8 +152,11 @@ export default function NewAuditPage() {
 
         // Auto-detect matching process
         const nameLower = ((serviceItem?.name || '') + ' ' + (serviceItem?.description || '')).toLowerCase();
-        if (nameLower.includes('corte')) setProcess('Corte');
+        const directMatch = processOptions.find(opt => nameLower.includes(opt.label.toLowerCase()));
+        if (directMatch) setProcess(directMatch.id);
+        else if (nameLower.includes('corte')) setProcess('Corte');
         else if (nameLower.includes('confecc') || nameLower.includes('costura')) setProcess('Confección');
+        else if (nameLower.includes('bordad')) setProcess('Bordado');
         else if (nameLower.includes('lavad')) setProcess('Lavado');
         else if (nameLower.includes('acabad') || nameLower.includes('empaque') || nameLower.includes('ojal')) setProcess('Acabados');
 
@@ -354,7 +398,7 @@ export default function NewAuditPage() {
                             <div className="mt-8 space-y-4 pt-6 border-t border-gray-50">
                                 <label className="text-xs font-black text-gray-400 uppercase tracking-widest ml-1 block">¿A qué proceso va la auditoría?</label>
                                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                                    {PROCESS_OPTIONS.map(opt => {
+                                    {processOptions.map(opt => {
                                         const Icon = opt.icon;
                                         const isSelected = process === opt.id;
                                         return (

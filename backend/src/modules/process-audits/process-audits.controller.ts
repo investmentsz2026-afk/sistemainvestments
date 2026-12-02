@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Query, Patch, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Body, Param, Query, Patch, UseGuards, Req, ForbiddenException } from '@nestjs/common';
 import { ProcessAuditsService } from './process-audits.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -6,6 +6,27 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 @UseGuards(JwtAuthGuard)
 export class ProcessAuditsController {
     constructor(private readonly service: ProcessAuditsService) { }
+
+    @Get('processes')
+    async getProcesses() {
+        return this.service.getProcesses();
+    }
+
+    @Post('processes')
+    async createProcess(@Req() req: any, @Body() body: any) {
+        if (req.user?.role !== 'ADMIN') {
+            throw new ForbiddenException('Solo el administrador puede agregar procesos de auditoría');
+        }
+        return this.service.createProcess(body);
+    }
+
+    @Delete('processes/:id')
+    async deleteProcess(@Req() req: any, @Param('id') id: string) {
+        if (req.user?.role !== 'ADMIN') {
+            throw new ForbiddenException('Solo el administrador puede eliminar procesos de auditoría');
+        }
+        return this.service.deleteProcess(id);
+    }
 
     @Post()
     async create(@Req() req: any, @Body() body: any) {

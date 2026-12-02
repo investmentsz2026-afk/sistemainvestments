@@ -35,16 +35,38 @@ import {
     X,
     Briefcase,
     Sparkles,
-    Tag
+    Tag,
+    Layers
 } from 'lucide-react';
 import { useRouter, useParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { OPBarcodeModal } from '../../../components/samples/OPBarcodeModal';
 
+const DEFAULT_AUDIT_PROCESSES = [
+    { id: 'default-corte', name: 'Corte', color: 'orange' },
+    { id: 'default-confeccion', name: 'Confección', color: 'blue' },
+    { id: 'default-bordado', name: 'Bordado', color: 'pink' },
+    { id: 'default-lavado', name: 'Lavado', color: 'cyan' },
+    { id: 'default-acabados', name: 'Acabados', color: 'purple' },
+];
+
+const COLOR_BADGE_MAP: Record<string, string> = {
+    orange: 'bg-orange-100 text-orange-700',
+    blue: 'bg-blue-100 text-blue-700',
+    pink: 'bg-pink-100 text-pink-700',
+    cyan: 'bg-cyan-100 text-cyan-700',
+    purple: 'bg-purple-100 text-purple-700',
+    emerald: 'bg-emerald-100 text-emerald-700',
+    amber: 'bg-amber-100 text-amber-700',
+    rose: 'bg-rose-100 text-rose-700',
+    indigo: 'bg-indigo-100 text-indigo-700',
+};
+
 const PROCESS_INFO: Record<string, { color: string; icon: any }> = {
     'Corte': { color: 'bg-orange-100 text-orange-700', icon: Box },
     'Confección': { color: 'bg-blue-100 text-blue-700', icon: CheckSquare },
+    'Bordado': { color: 'bg-pink-100 text-pink-700', icon: Sparkles },
     'Lavado': { color: 'bg-cyan-100 text-cyan-700', icon: Search },
     'Acabados': { color: 'bg-purple-100 text-purple-700', icon: FileText },
 };
@@ -86,10 +108,34 @@ export default function AuditDetailPage() {
     const [serviceSearchQuery, setServiceSearchQuery] = useState('');
     const [showServiceSearchInModal, setShowServiceSearchInModal] = useState(false);
 
+    // Dynamic audit processes
+    const [auditProcesses, setAuditProcesses] = useState<any[]>(DEFAULT_AUDIT_PROCESSES);
+
     useEffect(() => {
         fetchAudit();
         fetchServices();
+        fetchProcesses();
     }, [auditId]);
+
+    const fetchProcesses = async () => {
+        try {
+            const resp = await api.get('/process-audits/processes');
+            if (Array.isArray(resp.data) && resp.data.length > 0) {
+                setAuditProcesses(resp.data);
+            }
+        } catch (error) {
+            console.error('Error fetching audit processes:', error);
+        }
+    };
+
+    const getProcessInfo = (procName: string) => {
+        if (PROCESS_INFO[procName]) return PROCESS_INFO[procName];
+        const found = auditProcesses.find(p => p.name.toLowerCase() === (procName || '').toLowerCase());
+        const badgeColor = found?.color && COLOR_BADGE_MAP[found.color]
+            ? COLOR_BADGE_MAP[found.color]
+            : 'bg-indigo-100 text-indigo-700';
+        return { color: badgeColor, icon: Layers };
+    };
 
     const fetchServices = async () => {
         try {
@@ -380,8 +426,15 @@ export default function AuditDetailPage() {
 
     const { text, color, bg, dot } = getStatusLabel(audit.result);
     const isFinalized = audit.status === 'FINALIZADO' && audit.adminStatus !== 'RECHAZADO';
-    const proc = PROCESS_INFO[audit.process] || { color: 'bg-gray-100 text-gray-700', icon: Box };
+    const proc = getProcessInfo(audit.process);
     const ProcIcon = proc.icon;
+
+    const availableProcessNames = Array.from(
+        new Set([
+            ...auditProcesses.map((p: any) => p.name),
+            ...(audit.process ? [audit.process] : []),
+        ])
+    );
 
     // Summary of manufacturing costs across all processes
     const processCostsSummary = (() => {
@@ -651,7 +704,7 @@ export default function AuditDetailPage() {
                                             value={audit.process}
                                             onChange={(e) => handleUpdateProgress(e.target.value)}
                                         >
-                                            {Object.keys(PROCESS_INFO).map(p => (
+                                            {availableProcessNames.map(p => (
                                                 <option key={p} value={p}>Cambiar a {p}</option>
                                             ))}
                                         </select>
@@ -882,9 +935,12 @@ export default function AuditDetailPage() {
 
                             {/* GRID DE PROCESOS */}
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                                {['Corte', 'Confección', 'Lavado', 'Acabados'].map(procName => {
+                                {Array.from(new Set([
+                                    ...availableProcessNames,
+                                    ...processCostsSummary.processes.map((p: any) => p.process),
+                                ])).map(procName => {
                                     const procData = processCostsSummary.processes.find((p: any) => p.process === procName);
-                                    const info = PROCESS_INFO[procName] || { color: 'bg-gray-100 text-gray-700', icon: Box };
+                                    const info = getProcessInfo(procName);
                                     const Icon = info.icon;
                                     const isCurrent = audit.process === procName;
                                     const isRecorded = Boolean(procData && procData.price > 0);

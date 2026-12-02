@@ -1,13 +1,102 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, OnModuleInit, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
-export class ProcessAuditsService {
+export class ProcessAuditsService implements OnModuleInit {
     constructor(
         private prisma: PrismaService,
         private notifications: NotificationsService
     ) { }
+
+    async onModuleInit() {
+        try {
+            await this.prisma.$executeRawUnsafe(`
+                CREATE TABLE IF NOT EXISTS "audit_processes" (
+                    "id" TEXT PRIMARY KEY,
+                    "name" TEXT NOT NULL UNIQUE,
+                    "color" TEXT DEFAULT 'indigo',
+                    "sort_order" INTEGER NOT NULL DEFAULT 0,
+                    "is_active" BOOLEAN NOT NULL DEFAULT TRUE,
+                    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+            `);
+
+            const count = await (this.prisma as any).auditProcess.count();
+            if (count === 0) {
+                const defaultProcesses = [
+                    { name: 'Corte', color: 'orange', sortOrder: 1 },
+                    { name: 'Confección', color: 'blue', sortOrder: 2 },
+                    { name: 'Bordado', color: 'pink', sortOrder: 3 },
+                    { name: 'Lavado', color: 'cyan', sortOrder: 4 },
+                    { name: 'Acabados', color: 'purple', sortOrder: 5 },
+                ];
+                for (const proc of defaultProcesses) {
+                    await (this.prisma as any).auditProcess.upsert({
+                        where: { name: proc.name },
+                        update: {},
+                        create: proc,
+                    });
+                }
+            }
+        } catch (err: any) {
+            console.warn('⚠️ Note on audit_processes init:', err.message);
+        }
+    }
+
+    async getProcesses() {
+        return (this.prisma as any).auditProcess.findMany({
+            where: { isActive: true },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+    }
+
+    async createProcess(data: { name: string; color?: string }) {
+        const trimmedName = (data?.name || '').trim();
+        if (!trimmedName) {
+            throw new BadRequestException('El nombre del proceso es requerido');
+        }
+
+        const existing = await (this.prisma as any).auditProcess.findFirst({
+            where: { name: { equals: trimmedName, mode: 'insensitive' } },
+        });
+
+        if (existing) {
+            if (!existing.isActive) {
+                return (this.prisma as any).auditProcess.update({
+                    where: { id: existing.id },
+                    data: {
+                        name: trimmedName,
+                        color: data.color || existing.color || 'indigo',
+                        isActive: true,
+                    },
+                });
+            }
+            throw new BadRequestException('Ya existe un proceso con ese nombre');
+        }
+
+        const maxOrder = await (this.prisma as any).auditProcess.aggregate({
+            _max: { sortOrder: true },
+        });
+
+        return (this.prisma as any).auditProcess.create({
+            data: {
+                name: trimmedName,
+                color: data.color || 'indigo',
+                sortOrder: (maxOrder?._max?.sortOrder || 0) + 1,
+                isActive: true,
+            },
+        });
+    }
+
+    async deleteProcess(id: string) {
+        const existing = await (this.prisma as any).auditProcess.findUnique({ where: { id } });
+        if (!existing) {
+            throw new NotFoundException('Proceso no encontrado');
+        }
+        return (this.prisma as any).auditProcess.delete({ where: { id } });
+    }
 
     async createAudit(userId: string, data: any) {
         // Enforce unique OP for active audits
