@@ -29,7 +29,9 @@ import {
     X,
     Sparkles,
     Layers,
-    Loader2
+    Loader2,
+    ArrowUp,
+    ArrowDown
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -45,11 +47,11 @@ const formatDate = (dateString: string) => {
 };
 
 const DEFAULT_PROCESSES = [
-    { id: 'default-corte', name: 'Corte', color: 'orange' },
-    { id: 'default-confeccion', name: 'Confección', color: 'blue' },
-    { id: 'default-bordado', name: 'Bordado', color: 'pink' },
-    { id: 'default-lavado', name: 'Lavado', color: 'cyan' },
-    { id: 'default-acabados', name: 'Acabados', color: 'purple' },
+    { id: 'default-corte', name: 'Corte', color: 'orange', sortOrder: 1 },
+    { id: 'default-bordado', name: 'Bordado', color: 'pink', sortOrder: 2 },
+    { id: 'default-confeccion', name: 'Confección', color: 'blue', sortOrder: 3 },
+    { id: 'default-lavado', name: 'Lavado', color: 'cyan', sortOrder: 4 },
+    { id: 'default-acabados', name: 'Acabados', color: 'purple', sortOrder: 5 },
 ];
 
 const COLOR_BADGE_MAP: Record<string, { badge: string; dot: string; label: string }> = {
@@ -86,8 +88,11 @@ export default function AuditPage() {
     const [showProcessesModal, setShowProcessesModal] = useState(false);
     const [newProcessName, setNewProcessName] = useState('');
     const [newProcessColor, setNewProcessColor] = useState('indigo');
+    const [newProcessOrder, setNewProcessOrder] = useState<string>('');
     const [isSavingProcess, setIsSavingProcess] = useState(false);
+    const [isReorderingProcesses, setIsReorderingProcesses] = useState(false);
     const [deletingProcessId, setDeletingProcessId] = useState<string | null>(null);
+    const [orderDrafts, setOrderDrafts] = useState<Record<string, string>>({});
 
     useEffect(() => {
         fetchAudits();
@@ -99,6 +104,11 @@ export default function AuditPage() {
             const resp = await api.get('/process-audits/processes');
             if (Array.isArray(resp.data) && resp.data.length > 0) {
                 setAuditProcesses(resp.data);
+                const drafts: Record<string, string> = {};
+                resp.data.forEach((p: any, i: number) => {
+                    drafts[p.id] = String(p.sortOrder ?? i + 1);
+                });
+                setOrderDrafts(drafts);
             }
         } catch (error) {
             console.error('Error fetching audit processes:', error);
@@ -113,18 +123,65 @@ export default function AuditPage() {
         }
         setIsSavingProcess(true);
         try {
+            const parsedOrder = newProcessOrder.trim() !== '' ? Number(newProcessOrder) : undefined;
             await api.post('/process-audits/processes', {
                 name: newProcessName.trim(),
                 color: newProcessColor,
+                sortOrder: parsedOrder,
             });
             toast.success(`Proceso "${newProcessName.trim()}" agregado`);
             setNewProcessName('');
+            setNewProcessOrder('');
             setNewProcessColor('indigo');
             await fetchProcesses();
         } catch (error: any) {
             toast.error(error.response?.data?.message || 'Error al agregar el proceso');
         } finally {
             setIsSavingProcess(false);
+        }
+    };
+
+    const handleMoveProcess = async (index: number, direction: 'up' | 'down') => {
+        const targetIndex = direction === 'up' ? index - 1 : index + 1;
+        if (targetIndex < 0 || targetIndex >= auditProcesses.length) return;
+
+        const reordered = [...auditProcesses];
+        const [moved] = reordered.splice(index, 1);
+        reordered.splice(targetIndex, 0, moved);
+
+        const payloadItems = reordered.map((p, idx) => ({
+            id: p.id,
+            sortOrder: idx + 1,
+        }));
+
+        setAuditProcesses(reordered.map((p, idx) => ({ ...p, sortOrder: idx + 1 })));
+        setIsReorderingProcesses(true);
+        try {
+            await api.patch('/process-audits/processes/reorder', { items: payloadItems });
+            toast.success('Orden actualizado');
+            await fetchProcesses();
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || 'Error al cambiar orden');
+            await fetchProcesses();
+        } finally {
+            setIsReorderingProcesses(false);
+        }
+    };
+
+    const handleSaveProcessOrder = async (proc: any) => {
+        const raw = orderDrafts[proc.id];
+        const num = Number(raw);
+        if (raw === undefined || isNaN(num) || num === Number(proc.sortOrder)) return;
+        setIsReorderingProcesses(true);
+        try {
+            await api.patch(`/process-audits/processes/${proc.id}`, { sortOrder: num });
+            toast.success(`Orden de "${proc.name}" actualizado a ${num}`);
+            await fetchProcesses();
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || 'Error al actualizar orden');
+            await fetchProcesses();
+        } finally {
+            setIsReorderingProcesses(false);
         }
     };
 
@@ -415,6 +472,15 @@ export default function AuditPage() {
                                             onChange={(e) => setNewProcessName(e.target.value)}
                                             className="flex-1 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-bold text-gray-800 outline-none focus:ring-2 focus:ring-indigo-500"
                                         />
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            placeholder={`Orden (${auditProcesses.length + 1})`}
+                                            value={newProcessOrder}
+                                            onChange={(e) => setNewProcessOrder(e.target.value)}
+                                            title="Número de orden en el que aparecerá este proceso"
+                                            className="w-full sm:w-28 px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-black text-center text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500"
+                                        />
                                         <button
                                             type="submit"
                                             disabled={isSavingProcess || !newProcessName.trim()}
@@ -453,16 +519,52 @@ export default function AuditPage() {
                                     </div>
 
                                     <div className="max-h-72 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-2xl">
-                                        {auditProcesses.map((proc) => {
+                                        {auditProcesses.map((proc, idx) => {
                                             const display = getProcessDisplay(proc.name);
                                             const Icon = display.icon;
                                             return (
-                                                <div key={proc.id || proc.name} className="px-4 py-3 flex items-center justify-between hover:bg-gray-50 transition">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className={`w-9 h-9 rounded-xl ${display.color} flex items-center justify-center`}>
+                                                <div key={proc.id || proc.name} className="px-4 py-3 flex items-center justify-between gap-2 hover:bg-gray-50 transition">
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <button
+                                                                type="button"
+                                                                disabled={idx === 0 || isReorderingProcesses}
+                                                                onClick={() => handleMoveProcess(idx, 'up')}
+                                                                className="p-0.5 text-gray-400 hover:text-indigo-600 disabled:opacity-25 transition"
+                                                                title="Subir orden"
+                                                            >
+                                                                <ArrowUp className="w-3.5 h-3.5" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={idx === auditProcesses.length - 1 || isReorderingProcesses}
+                                                                onClick={() => handleMoveProcess(idx, 'down')}
+                                                                className="p-0.5 text-gray-400 hover:text-indigo-600 disabled:opacity-25 transition"
+                                                                title="Bajar orden"
+                                                            >
+                                                                <ArrowDown className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        </div>
+                                                        <input
+                                                            type="number"
+                                                            min={1}
+                                                            value={orderDrafts[proc.id] ?? String(proc.sortOrder ?? idx + 1)}
+                                                            onChange={(e) => setOrderDrafts(prev => ({ ...prev, [proc.id]: e.target.value }))}
+                                                            onBlur={() => handleSaveProcessOrder(proc)}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter') {
+                                                                    e.preventDefault();
+                                                                    handleSaveProcessOrder(proc);
+                                                                }
+                                                            }}
+                                                            disabled={isReorderingProcesses}
+                                                            title="Número de orden (presiona Enter o sal del campo para guardar)"
+                                                            className="w-12 px-1.5 py-1 bg-indigo-50/70 border border-indigo-200 rounded-lg text-xs font-black text-center text-indigo-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                                                        />
+                                                        <div className={`w-9 h-9 rounded-xl ${display.color} flex items-center justify-center shrink-0`}>
                                                             <Icon className="w-4 h-4" />
                                                         </div>
-                                                        <span className="text-sm font-black text-gray-900 uppercase">
+                                                        <span className="text-sm font-black text-gray-900 uppercase truncate">
                                                             {proc.name}
                                                         </span>
                                                     </div>
@@ -471,7 +573,7 @@ export default function AuditPage() {
                                                         type="button"
                                                         disabled={deletingProcessId === proc.id || auditProcesses.length <= 1}
                                                         onClick={() => handleDeleteProcess(proc)}
-                                                        className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition disabled:opacity-30"
+                                                        className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition disabled:opacity-30 shrink-0"
                                                         title="Eliminar proceso"
                                                     >
                                                         {deletingProcessId === proc.id ? (

@@ -27,8 +27,8 @@ export class ProcessAuditsService implements OnModuleInit {
             if (count === 0) {
                 const defaultProcesses = [
                     { name: 'Corte', color: 'orange', sortOrder: 1 },
-                    { name: 'Confección', color: 'blue', sortOrder: 2 },
-                    { name: 'Bordado', color: 'pink', sortOrder: 3 },
+                    { name: 'Bordado', color: 'pink', sortOrder: 2 },
+                    { name: 'Confección', color: 'blue', sortOrder: 3 },
                     { name: 'Lavado', color: 'cyan', sortOrder: 4 },
                     { name: 'Acabados', color: 'purple', sortOrder: 5 },
                 ];
@@ -38,6 +38,22 @@ export class ProcessAuditsService implements OnModuleInit {
                         update: {},
                         create: proc,
                     });
+                }
+            } else if (count === 5) {
+                // One-time fix if initial seed created Confección=2 and Bordado=3 simultaneously
+                const all = await (this.prisma as any).auditProcess.findMany();
+                const bordado = all.find((p: any) => p.name === 'Bordado');
+                const confeccion = all.find((p: any) => p.name === 'Confección');
+                if (
+                    bordado &&
+                    confeccion &&
+                    bordado.sortOrder === 3 &&
+                    confeccion.sortOrder === 2 &&
+                    Math.abs(new Date(bordado.createdAt).getTime() - new Date(confeccion.createdAt).getTime()) < 15000 &&
+                    Math.abs(new Date(bordado.updatedAt).getTime() - new Date(bordado.createdAt).getTime()) < 5000
+                ) {
+                    await (this.prisma as any).auditProcess.update({ where: { id: bordado.id }, data: { sortOrder: 2 } });
+                    await (this.prisma as any).auditProcess.update({ where: { id: confeccion.id }, data: { sortOrder: 3 } });
                 }
             }
         } catch (err: any) {
@@ -52,11 +68,15 @@ export class ProcessAuditsService implements OnModuleInit {
         });
     }
 
-    async createProcess(data: { name: string; color?: string }) {
+    async createProcess(data: { name: string; color?: string; sortOrder?: number }) {
         const trimmedName = (data?.name || '').trim();
         if (!trimmedName) {
             throw new BadRequestException('El nombre del proceso es requerido');
         }
+
+        const parsedOrder = data.sortOrder !== undefined && data.sortOrder !== null && !isNaN(Number(data.sortOrder))
+            ? Number(data.sortOrder)
+            : null;
 
         const existing = await (this.prisma as any).auditProcess.findFirst({
             where: { name: { equals: trimmedName, mode: 'insensitive' } },
@@ -69,6 +89,7 @@ export class ProcessAuditsService implements OnModuleInit {
                     data: {
                         name: trimmedName,
                         color: data.color || existing.color || 'indigo',
+                        sortOrder: parsedOrder !== null ? parsedOrder : existing.sortOrder,
                         isActive: true,
                     },
                 });
@@ -84,10 +105,52 @@ export class ProcessAuditsService implements OnModuleInit {
             data: {
                 name: trimmedName,
                 color: data.color || 'indigo',
-                sortOrder: (maxOrder?._max?.sortOrder || 0) + 1,
+                sortOrder: parsedOrder !== null ? parsedOrder : (maxOrder?._max?.sortOrder || 0) + 1,
                 isActive: true,
             },
         });
+    }
+
+    async updateProcess(id: string, data: { name?: string; color?: string; sortOrder?: number }) {
+        const existing = await (this.prisma as any).auditProcess.findUnique({ where: { id } });
+        if (!existing) {
+            throw new NotFoundException('Proceso no encontrado');
+        }
+
+        const updateData: any = {};
+        if (data.name !== undefined && data.name.trim()) {
+            const dup = await (this.prisma as any).auditProcess.findFirst({
+                where: { name: { equals: data.name.trim(), mode: 'insensitive' }, NOT: { id } },
+            });
+            if (dup) throw new BadRequestException('Ya existe otro proceso con ese nombre');
+            updateData.name = data.name.trim();
+        }
+        if (data.color !== undefined) updateData.color = data.color;
+        if (data.sortOrder !== undefined && !isNaN(Number(data.sortOrder))) {
+            updateData.sortOrder = Number(data.sortOrder);
+        }
+
+        return (this.prisma as any).auditProcess.update({
+            where: { id },
+            data: updateData,
+        });
+    }
+
+    async reorderProcesses(items: Array<{ id: string; sortOrder: number }>) {
+        if (!Array.isArray(items) || items.length === 0) {
+            return this.getProcesses();
+        }
+
+        await this.prisma.$transaction(
+            items.map((item) =>
+                (this.prisma as any).auditProcess.update({
+                    where: { id: item.id },
+                    data: { sortOrder: Number(item.sortOrder) || 0 },
+                })
+            )
+        );
+
+        return this.getProcesses();
     }
 
     async deleteProcess(id: string) {
@@ -96,6 +159,100 @@ export class ProcessAuditsService implements OnModuleInit {
             throw new NotFoundException('Proceso no encontrado');
         }
         return (this.prisma as any).auditProcess.delete({ where: { id } });
+    }
+
+    async addProcessDocument(
+        id: string,
+        user: any,
+        data: { processName?: string; url: string; fileName?: string; fileType?: string }
+    ) {
+        const audit = await this.findOne(id);
+        if (!data?.url) {
+            throw new BadRequestException('Falta la URL del documento subido');
+        }
+
+        const targetProcess = (data.processName || audit.process || 'General').trim();
+        const existingChecklist =
+            audit.checklist && typeof audit.checklist === 'object' && !Array.isArray(audit.checklist)
+                ? { ...(audit.checklist as any) }
+                : {};
+        const existingDocsMap =
+            existingChecklist.processDocuments && typeof existingChecklist.processDocuments === 'object'
+                ? { ...existingChecklist.processDocuments }
+                : {};
+        const currentProcessDocs = Array.isArray(existingDocsMap[targetProcess])
+            ? [...existingDocsMap[targetProcess]]
+            : [];
+
+        const isPdf =
+            (data.fileType || '').toLowerCase().includes('pdf') ||
+            data.url.toLowerCase().endsWith('.pdf') ||
+            (data.fileName || '').toLowerCase().endsWith('.pdf');
+
+        const newDoc = {
+            id: `doc-${Date.now()}-${Math.round(Math.random() * 10000)}`,
+            processName: targetProcess,
+            url: data.url,
+            fileName: (data.fileName || data.url.split('/').pop() || 'Documento').trim(),
+            fileType: isPdf ? 'pdf' : 'image',
+            uploadedAt: new Date().toISOString(),
+            uploadedBy: user?.name || user?.email || 'UDP',
+        };
+
+        existingDocsMap[targetProcess] = [...currentProcessDocs, newDoc];
+        const updatedChecklist = {
+            ...existingChecklist,
+            processDocuments: existingDocsMap,
+        };
+
+        return (this.prisma as any).processAudit.update({
+            where: { id },
+            data: { checklist: updatedChecklist },
+            include: {
+                product: true,
+                sample: true,
+                inspector: { select: { name: true } },
+                findings: { include: { correctiveActions: true } },
+            },
+        });
+    }
+
+    async removeProcessDocument(id: string, user: any, docId: string) {
+        const audit = await this.findOne(id);
+        if (audit.status === 'FINALIZADO' && audit.adminStatus === 'APROBADO' && user?.role !== 'ADMIN') {
+            throw new BadRequestException('No se pueden eliminar documentos de una auditoría ya aprobada');
+        }
+
+        const existingChecklist =
+            audit.checklist && typeof audit.checklist === 'object' && !Array.isArray(audit.checklist)
+                ? { ...(audit.checklist as any) }
+                : {};
+        const existingDocsMap =
+            existingChecklist.processDocuments && typeof existingChecklist.processDocuments === 'object'
+                ? { ...existingChecklist.processDocuments }
+                : {};
+
+        for (const procKey of Object.keys(existingDocsMap)) {
+            if (Array.isArray(existingDocsMap[procKey])) {
+                existingDocsMap[procKey] = existingDocsMap[procKey].filter((d: any) => d.id !== docId);
+            }
+        }
+
+        const updatedChecklist = {
+            ...existingChecklist,
+            processDocuments: existingDocsMap,
+        };
+
+        return (this.prisma as any).processAudit.update({
+            where: { id },
+            data: { checklist: updatedChecklist },
+            include: {
+                product: true,
+                sample: true,
+                inspector: { select: { name: true } },
+                findings: { include: { correctiveActions: true } },
+            },
+        });
     }
 
     async createAudit(userId: string, data: any) {

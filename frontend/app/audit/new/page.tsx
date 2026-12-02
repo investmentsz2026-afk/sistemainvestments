@@ -29,8 +29,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 const DEFAULT_PROCESS_OPTIONS = [
     { id: 'Corte', label: 'Corte', icon: Box, color: 'text-orange-500', bg: 'bg-orange-50', border: 'border-orange-100' },
-    { id: 'Confección', label: 'Confección', icon: CheckSquare, color: 'text-blue-500', bg: 'bg-blue-50', border: 'border-blue-100' },
     { id: 'Bordado', label: 'Bordado', icon: Sparkles, color: 'text-pink-500', bg: 'bg-pink-50', border: 'border-pink-100' },
+    { id: 'Confección', label: 'Confección', icon: CheckSquare, color: 'text-blue-500', bg: 'bg-blue-50', border: 'border-blue-100' },
     { id: 'Lavado', label: 'Lavado', icon: Search, color: 'text-cyan-500', bg: 'bg-cyan-50', border: 'border-cyan-100' },
     { id: 'Acabados', label: 'Acabados', icon: FileText, color: 'text-purple-500', bg: 'bg-purple-50', border: 'border-purple-100' },
 ];

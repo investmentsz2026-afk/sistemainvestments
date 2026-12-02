@@ -20,6 +20,22 @@ export class ProcessAuditsController {
         return this.service.createProcess(body);
     }
 
+    @Patch('processes/reorder')
+    async reorderProcesses(@Req() req: any, @Body() body: { items: Array<{ id: string; sortOrder: number }> }) {
+        if (req.user?.role !== 'ADMIN') {
+            throw new ForbiddenException('Solo el administrador puede cambiar el orden de los procesos');
+        }
+        return this.service.reorderProcesses(body.items || []);
+    }
+
+    @Patch('processes/:id')
+    async updateProcess(@Req() req: any, @Param('id') id: string, @Body() body: any) {
+        if (req.user?.role !== 'ADMIN') {
+            throw new ForbiddenException('Solo el administrador puede modificar procesos de auditoría');
+        }
+        return this.service.updateProcess(id, body);
+    }
+
     @Delete('processes/:id')
     async deleteProcess(@Req() req: any, @Param('id') id: string) {
         if (req.user?.role !== 'ADMIN') {
@@ -56,6 +72,16 @@ export class ProcessAuditsController {
     @Patch(':id/progress')
     async updateProgress(@Param('id') id: string, @Body() body: any) {
         return this.service.updateProgress(id, body);
+    }
+
+    @Post(':id/process-documents')
+    async addProcessDocument(@Req() req: any, @Param('id') id: string, @Body() body: any) {
+        return this.service.addProcessDocument(id, req.user, body);
+    }
+
+    @Delete(':id/process-documents/:docId')
+    async removeProcessDocument(@Req() req: any, @Param('id') id: string, @Param('docId') docId: string) {
+        return this.service.removeProcessDocument(id, req.user, docId);
     }
 
     @Patch(':id/finalize')

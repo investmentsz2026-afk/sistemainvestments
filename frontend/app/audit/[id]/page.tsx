@@ -36,19 +36,26 @@ import {
     Briefcase,
     Sparkles,
     Tag,
-    Layers
+    Layers,
+    Upload,
+    Paperclip,
+    ExternalLink,
+    Trash2,
+    Loader2,
+    Eye
 } from 'lucide-react';
 import { useRouter, useParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { OPBarcodeModal } from '../../../components/samples/OPBarcodeModal';
+import { getImageUrl } from '../../../lib/imageUrl';
 
 const DEFAULT_AUDIT_PROCESSES = [
-    { id: 'default-corte', name: 'Corte', color: 'orange' },
-    { id: 'default-confeccion', name: 'Confección', color: 'blue' },
-    { id: 'default-bordado', name: 'Bordado', color: 'pink' },
-    { id: 'default-lavado', name: 'Lavado', color: 'cyan' },
-    { id: 'default-acabados', name: 'Acabados', color: 'purple' },
+    { id: 'default-corte', name: 'Corte', color: 'orange', sortOrder: 1 },
+    { id: 'default-bordado', name: 'Bordado', color: 'pink', sortOrder: 2 },
+    { id: 'default-confeccion', name: 'Confección', color: 'blue', sortOrder: 3 },
+    { id: 'default-lavado', name: 'Lavado', color: 'cyan', sortOrder: 4 },
+    { id: 'default-acabados', name: 'Acabados', color: 'purple', sortOrder: 5 },
 ];
 
 const COLOR_BADGE_MAP: Record<string, string> = {
@@ -111,11 +118,65 @@ export default function AuditDetailPage() {
     // Dynamic audit processes
     const [auditProcesses, setAuditProcesses] = useState<any[]>(DEFAULT_AUDIT_PROCESSES);
 
+    // Per-process report documents (PDF / Image)
+    const [uploadingDocForProcess, setUploadingDocForProcess] = useState<string | null>(null);
+    const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+    const [previewDoc, setPreviewDoc] = useState<{ url: string; fileName: string; fileType: string; processName?: string } | null>(null);
+
     useEffect(() => {
         fetchAudit();
         fetchServices();
         fetchProcesses();
     }, [auditId]);
+
+    const handleUploadProcessDocument = async (processName: string, file: File) => {
+        setUploadingDocForProcess(processName);
+        try {
+            const uploadData = new FormData();
+            uploadData.append('file', file);
+            const uploadResp = await api.post('/uploads', uploadData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            });
+            const uploadedUrl = uploadResp.data?.url;
+            if (!uploadedUrl) throw new Error('No se recibió URL del archivo');
+
+            const resp = await api.post(`/process-audits/${auditId}/process-documents`, {
+                processName,
+                url: uploadedUrl,
+                fileName: file.name,
+                fileType: file.type,
+            });
+            if (resp.data) {
+                setAudit(resp.data);
+            } else {
+                await fetchAudit();
+            }
+            toast.success(`Reporte subido para ${processName}`);
+        } catch (error: any) {
+            console.error('Error uploading process document:', error);
+            toast.error(error.response?.data?.message || 'Error al subir el documento');
+        } finally {
+            setUploadingDocForProcess(null);
+        }
+    };
+
+    const handleDeleteProcessDocument = async (docId: string) => {
+        if (!confirm('¿Eliminar este documento de reporte?')) return;
+        setDeletingDocId(docId);
+        try {
+            const resp = await api.delete(`/process-audits/${auditId}/process-documents/${docId}`);
+            if (resp.data) {
+                setAudit(resp.data);
+            } else {
+                await fetchAudit();
+            }
+            toast.success('Documento eliminado');
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || 'Error al eliminar el documento');
+        } finally {
+            setDeletingDocId(null);
+        }
+    };
 
     const fetchProcesses = async () => {
         try {
@@ -434,6 +495,23 @@ export default function AuditDetailPage() {
             ...auditProcesses.map((p: any) => p.name),
             ...(audit.process ? [audit.process] : []),
         ])
+    );
+
+    const processDocumentsMap: Record<string, any[]> =
+        audit?.checklist && typeof audit.checklist === 'object' && audit.checklist.processDocuments
+            ? audit.checklist.processDocuments
+            : {};
+
+    const allOrderedDocProcessNames = Array.from(
+        new Set([
+            ...availableProcessNames,
+            ...Object.keys(processDocumentsMap),
+        ])
+    );
+
+    const totalProcessDocumentsCount = Object.values(processDocumentsMap).reduce(
+        (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
+        0
     );
 
     // Summary of manufacturing costs across all processes
@@ -995,6 +1073,75 @@ export default function AuditDetailPage() {
                                                     <Building2 className="w-3 h-3 inline mr-1 text-gray-400" />
                                                     {procData?.company || 'Taller no asignado'}
                                                 </div>
+
+                                                {/* DOCUMENTOS / REPORTES DEL PROCESO */}
+                                                {(() => {
+                                                    const procDocs = Array.isArray(processDocumentsMap[procName]) ? processDocumentsMap[procName] : [];
+                                                    const isUploadingThis = uploadingDocForProcess === procName;
+                                                    return (
+                                                        <div className="pt-2.5 mt-2 border-t border-gray-100 space-y-1.5">
+                                                            {procDocs.length > 0 && (
+                                                                <div className="space-y-1">
+                                                                    {procDocs.map((doc: any) => (
+                                                                        <div key={doc.id} className="flex items-center justify-between gap-1 bg-blue-50/80 border border-blue-100 px-2 py-1 rounded-lg">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setPreviewDoc({
+                                                                                    url: doc.url,
+                                                                                    fileName: doc.fileName || 'Reporte',
+                                                                                    fileType: doc.fileType || (doc.url?.toLowerCase().endsWith('.pdf') ? 'pdf' : 'image'),
+                                                                                    processName: procName
+                                                                                })}
+                                                                                className="flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 truncate min-w-0 flex-1 text-left"
+                                                                                title={`Ver ${doc.fileName || 'reporte'}`}
+                                                                            >
+                                                                                <Paperclip className="w-3 h-3 shrink-0" />
+                                                                                <span className="truncate">{doc.fileName || 'Reporte'}</span>
+                                                                            </button>
+                                                                            {(!isFinalized || user?.role === 'ADMIN') && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    disabled={deletingDocId === doc.id}
+                                                                                    onClick={() => handleDeleteProcessDocument(doc.id)}
+                                                                                    className="text-gray-400 hover:text-red-600 p-0.5 shrink-0"
+                                                                                    title="Eliminar documento"
+                                                                                >
+                                                                                    <X className="w-3 h-3" />
+                                                                                </button>
+                                                                            )}
+                                                                        </div>
+                                                                    ))}
+                                                                </div>
+                                                            )}
+
+                                                            {(!isFinalized || user?.role === 'ADMIN') && (
+                                                                <label className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wide cursor-pointer transition border ${
+                                                                    isCurrent
+                                                                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600 shadow-sm'
+                                                                        : 'bg-white hover:bg-indigo-50 text-indigo-700 border-indigo-200'
+                                                                }`}>
+                                                                    {isUploadingThis ? (
+                                                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                                                    ) : (
+                                                                        <Upload className="w-3 h-3" />
+                                                                    )}
+                                                                    {isUploadingThis ? 'Subiendo...' : 'Subir Reporte (PDF/Foto)'}
+                                                                    <input
+                                                                        type="file"
+                                                                        accept="application/pdf,image/*"
+                                                                        className="hidden"
+                                                                        disabled={isUploadingThis}
+                                                                        onChange={(e) => {
+                                                                            const f = e.target.files?.[0];
+                                                                            if (f) handleUploadProcessDocument(procName, f);
+                                                                            e.target.value = '';
+                                                                        }}
+                                                                    />
+                                                                </label>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })()}
                                             </div>
                                         </div>
                                     );
@@ -1065,8 +1212,130 @@ export default function AuditDetailPage() {
                         )}
                     </div>
 
-                    {/* RIGHT COLUMN: EVIDENCES */}
-                    <div className="lg:col-span-1 space-y-8">
+                    {/* RIGHT COLUMN: REPORTES POR PROCESO & EVIDENCES */}
+                    <div className="lg:col-span-1 space-y-6">
+                        {/* REPORTES / DOCUMENTOS DE TODOS LOS PROCESOS */}
+                        <div className="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-xl shadow-gray-200/20">
+                            <div className="flex items-center justify-between mb-4">
+                                <h3 className="text-md font-black text-gray-900 uppercase tracking-tight flex items-center gap-2">
+                                    <FileText className="w-5 h-5 text-indigo-500" /> Reportes ({totalProcessDocumentsCount})
+                                </h3>
+                                <span className="text-[10px] font-black uppercase text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+                                    Todos los procesos
+                                </span>
+                            </div>
+
+                            {/* Botón rápido para subir reporte del proceso actual */}
+                            {(!isFinalized || user?.role === 'ADMIN') && (
+                                <label className="w-full mb-4 flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider cursor-pointer transition shadow-md shadow-indigo-200">
+                                    {uploadingDocForProcess === audit.process ? (
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                    ) : (
+                                        <Upload className="w-4 h-4" />
+                                    )}
+                                    {uploadingDocForProcess === audit.process
+                                        ? `Subiendo a ${audit.process}...`
+                                        : `Subir Reporte de ${audit.process}`}
+                                    <input
+                                        type="file"
+                                        accept="application/pdf,image/*"
+                                        className="hidden"
+                                        disabled={uploadingDocForProcess === audit.process}
+                                        onChange={(e) => {
+                                            const f = e.target.files?.[0];
+                                            if (f) handleUploadProcessDocument(audit.process, f);
+                                            e.target.value = '';
+                                        }}
+                                    />
+                                </label>
+                            )}
+
+                            {totalProcessDocumentsCount === 0 ? (
+                                <div className="text-center py-6 bg-gray-50/70 rounded-2xl border-2 border-dashed border-gray-100 px-3">
+                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Sin reportes subidos aún</p>
+                                    <p className="text-[10px] text-gray-400 mt-1">Puedes subir PDFs o fotos de reporte en cada proceso desde tu PC o celular.</p>
+                                </div>
+                            ) : (
+                                <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                                    {allOrderedDocProcessNames.map(procName => {
+                                        const docs = Array.isArray(processDocumentsMap[procName]) ? processDocumentsMap[procName] : [];
+                                        if (docs.length === 0) return null;
+                                        const info = getProcessInfo(procName);
+                                        return (
+                                            <div key={procName} className="p-3 bg-gray-50/80 rounded-2xl border border-gray-100 space-y-2">
+                                                <div className="flex items-center justify-between">
+                                                    <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase ${info.color}`}>
+                                                        {procName}
+                                                    </span>
+                                                    <span className="text-[10px] font-bold text-gray-400">
+                                                        {docs.length} {docs.length === 1 ? 'archivo' : 'archivos'}
+                                                    </span>
+                                                </div>
+                                                <div className="space-y-1.5">
+                                                    {docs.map((doc: any) => (
+                                                        <div key={doc.id} className="flex items-center justify-between gap-2 bg-white px-2.5 py-2 rounded-xl border border-gray-100 shadow-sm">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setPreviewDoc({
+                                                                    url: doc.url,
+                                                                    fileName: doc.fileName || 'Reporte',
+                                                                    fileType: doc.fileType || (doc.url?.toLowerCase().endsWith('.pdf') ? 'pdf' : 'image'),
+                                                                    processName: procName
+                                                                })}
+                                                                className="flex items-center gap-2 min-w-0 flex-1 text-left group"
+                                                            >
+                                                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
+                                                                    doc.fileType === 'pdf' || doc.url?.toLowerCase().endsWith('.pdf')
+                                                                        ? 'bg-red-50 text-red-600'
+                                                                        : 'bg-blue-50 text-blue-600'
+                                                                }`}>
+                                                                    {doc.fileType === 'pdf' || doc.url?.toLowerCase().endsWith('.pdf') ? 'PDF' : 'IMG'}
+                                                                </span>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-xs font-bold text-gray-800 group-hover:text-indigo-600 truncate">
+                                                                        {doc.fileName || 'Reporte'}
+                                                                    </p>
+                                                                    <p className="text-[9px] text-gray-400 font-medium">
+                                                                        {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleString('es-PE') : ''}
+                                                                    </p>
+                                                                </div>
+                                                            </button>
+                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setPreviewDoc({
+                                                                        url: doc.url,
+                                                                        fileName: doc.fileName || 'Reporte',
+                                                                        fileType: doc.fileType || (doc.url?.toLowerCase().endsWith('.pdf') ? 'pdf' : 'image'),
+                                                                        processName: procName
+                                                                    })}
+                                                                    className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                                                                    title="Ver documento"
+                                                                >
+                                                                    <Eye className="w-3.5 h-3.5" />
+                                                                </button>
+                                                                {(!isFinalized || user?.role === 'ADMIN') && (
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={deletingDocId === doc.id}
+                                                                        onClick={() => handleDeleteProcessDocument(doc.id)}
+                                                                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                                                                        title="Eliminar documento"
+                                                                    >
+                                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
                         <div className="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-xl shadow-gray-200/20 sticky top-24">
                             <h3 className="text-md font-black text-gray-900 uppercase tracking-tight mb-6 flex items-center gap-2">
                                 <Camera className="w-5 h-5 text-gray-400" /> Evidencias ({(audit.evidences || []).length})
@@ -1665,6 +1934,70 @@ export default function AuditDetailPage() {
                         onClose={() => setShowBarcode(false)}
                         sample={audit.sample}
                     />
+                )}
+
+                {/* PROCESS REPORT DOCUMENT PREVIEW MODAL */}
+                {previewDoc && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="fixed inset-0 bg-black/75 backdrop-blur-sm z-[70] flex items-center justify-center p-4"
+                        onClick={() => setPreviewDoc(null)}
+                    >
+                        <motion.div
+                            initial={{ scale: 0.95, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.95, opacity: 0 }}
+                            className="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="p-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <FileText className="w-5 h-5 text-indigo-400 shrink-0" />
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-bold truncate">{previewDoc.fileName}</p>
+                                        {previewDoc.processName && (
+                                            <p className="text-[10px] font-black uppercase tracking-wider text-indigo-300">
+                                                Reporte de {previewDoc.processName} · OP {audit.op}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <a
+                                        href={getImageUrl(previewDoc.url)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition"
+                                    >
+                                        <ExternalLink className="w-3.5 h-3.5" /> Abrir / Descargar
+                                    </a>
+                                    <button
+                                        onClick={() => setPreviewDoc(null)}
+                                        className="p-1.5 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition"
+                                    >
+                                        <X className="w-5 h-5" />
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="p-4 bg-slate-100 flex-1 overflow-auto flex items-center justify-center">
+                                {previewDoc.fileType === 'pdf' || previewDoc.url.toLowerCase().endsWith('.pdf') ? (
+                                    <iframe
+                                        src={getImageUrl(previewDoc.url)}
+                                        className="w-full h-[72vh] rounded-xl border border-slate-200 bg-white"
+                                        title={previewDoc.fileName}
+                                    />
+                                ) : (
+                                    <img
+                                        src={getImageUrl(previewDoc.url)}
+                                        alt={previewDoc.fileName}
+                                        className="max-h-[72vh] object-contain rounded-xl shadow-md mx-auto"
+                                    />
+                                )}
+                            </div>
+                        </motion.div>
+                    </motion.div>
                 )}
             </AnimatePresence>
         </Layout>
